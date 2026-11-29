@@ -33,15 +33,20 @@ pub enum Level {
 impl Level {
     /// Classify a log line.
     ///
-    /// Two signals, in this order:
+    /// Three signals, in this order:
     ///
-    /// 1. an explicit level token near the start of the line (`:Warning:`,
-    ///    `INFO`, `[error]`) -- real logs put the level there, and this is what
-    ///    keeps a line that merely *mentions* an error from lighting up;
-    /// 2. a capitalised error word anywhere in the line, because `Failed` and
+    /// 1. a capitalised error word anywhere in the line, because `Failed` and
     ///    `ERROR` do appear mid-message. Lowercase ones do not count: command
     ///    lines contain things like `--ignore-shader-error=1`, and tinting those
-    ///    red is worse than missing them.
+    ///    red is worse than missing them;
+    /// 2. an explicit level token near the start of the line (`:Warning:`,
+    ///    `INFO`, `[error]`) -- real logs put the level there, and this is what
+    ///    keeps a line that merely *mentions* an error from lighting up. It wins
+    ///    over an error shape inside the message: a `WARN` line that quotes
+    ///    `permission denied` is still a warning;
+    /// 3. an error shape, for output that carries no level at all: a Python
+    ///    traceback head, an `AssertionError`, `command not found`, a nonzero
+    ///    exit status. Raw command output is most of what an agent writes.
     ///
     /// A real POPO client log produced both a miss (`Warning` was not matched by
     /// a whole-word check) and a false positive (`--ignore-shader-error`), which
@@ -91,10 +96,16 @@ impl Level {
         if strong_error {
             return Level::Error;
         }
-        if strong_warn && head_level != Some(Level::Warn) && head_level.is_none() {
+        if let Some(lv) = head_level {
+            return lv;
+        }
+        if bad_shape(line) {
+            return Level::Error;
+        }
+        if strong_warn {
             return Level::Warn;
         }
-        head_level.unwrap_or(Level::Plain)
+        Level::Plain
     }
 
     fn class(self) -> &'static str {
@@ -105,6 +116,131 @@ impl Level {
             Level::Plain => "plog-plain",
         }
     }
+}
+
+/// How much of a line the shape search reads. Every idiom below puts its tell near
+/// the start, and a log of 200k four-kilobyte JSON records is not worth scanning
+/// twice end to end.
+const SHAPE_WINDOW: usize = 200;
+
+/// `line` cut to at most `max` bytes on a char boundary.
+fn head(line: &str, max: usize) -> &str {
+    if line.len() <= max {
+        return line;
+    }
+    let mut end = max;
+    while end > 0 && !line.is_char_boundary(end) {
+        end -= 1;
+    }
+    &line[..end]
+}
+
+fn starts_ignore_ascii_case(hay: &str, needle: &str) -> bool {
+    hay.len() >= needle.len() && hay.as_bytes()[..needle.len()].eq_ignore_ascii_case(needle.as_bytes())
+}
+
+fn contains_ignore_ascii_case(hay: &str, needle: &str) -> bool {
+    hay.len() >= needle.len()
+        && hay
+            .as_bytes()
+            .windows(needle.len())
+            .any(|w| w.eq_ignore_ascii_case(needle.as_bytes()))
+}
+
+/// Output that is an error without saying so: exceptions, assertions, shell
+/// complaints, nonzero exits.
+///
+/// Everything here is a phrase or a prefix rather than a bare word, because a log
+/// is full of sentences *about* errors ("0 errors found", "retrying after
+/// error"). `no syntax errors` is the reason `syntax error` only matches when it
+/// continues into `near` / `at` / `in`.
+fn bad_shape(line: &str) -> bool {
+    let t = head(line.trim_start(), SHAPE_WINDOW);
+
+    // pytest echoes the failing assertion behind an `E` marker: `E   AssertionError:
+    // assert 1 == 2`. Two spaces of padding keeps an ordinary line that starts with
+    // a capital E from lighting up.
+    if t.starts_with('E') && t[1..].bytes().take_while(|b| *b == b' ').count() >= 2 {
+        return true;
+    }
+
+    // Case-sensitive first: a capitalised type name is what Python, Go and JS throw,
+    // and `ValueError:` is a far tighter signal than a lowercased search.
+    if let Some(colon) = t.find(':') {
+        let name = &t[..colon];
+        let ident = name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'.');
+        let ends_saying_error = name.ends_with("Error") || name.ends_with("Exception");
+        if ident && name.starts_with(|c: char| c.is_ascii_uppercase()) && ends_saying_error {
+            return true;
+        }
+    }
+
+    const PREFIXES: &[&str] = &[
+        "traceback (most recent call last)",
+        "exception in thread",
+        "caused by:",
+        "uncaught ",
+        "assertion",
+        "assertionerror",
+        "cannot find module",
+        "module not found",
+        "fatal error",
+    ];
+    if PREFIXES.iter().any(|p| starts_ignore_ascii_case(t, p)) {
+        return true;
+    }
+
+    const PHRASES: &[&str] = &[
+        "command not found",
+        "is not recognized as a",
+        "permission denied",
+        "no such file or directory",
+        "segmentation fault",
+        "core dumped",
+        "unhandled exception",
+        "cannot find module",
+        "module not found",
+        "npm err!",
+        "invalid syntax",
+        "syntax error near",
+        "syntax error at",
+        "syntax error in",
+        "parse error",
+        "assertion failed",
+        "error ts", // TypeScript: "src/x.ts(3,1): error TS2304: ..."
+    ];
+    if PHRASES.iter().any(|p| contains_ignore_ascii_case(t, p)) {
+        return true;
+    }
+
+    // `exit status 1`, `exited with code 2`: a nonzero exit is a failure, zero is not
+    nonzero_exit(t)
+}
+
+fn nonzero_exit(text: &str) -> bool {
+    const KEYS: &[&str] = &["exit status ", "exit code ", "exited with code "];
+    for key in KEYS {
+        let mut from = 0;
+        while let Some(found) = text.get(from..).and_then(|rest| {
+            rest.as_bytes()
+                .windows(key.len())
+                .position(|w| w.eq_ignore_ascii_case(key.as_bytes()))
+        }) {
+            let after = from + found + key.len();
+            let digits: String = text[after..]
+                .trim_start()
+                .chars()
+                .take_while(|c| c.is_ascii_digit())
+                .collect();
+            if digits.bytes().any(|b| b != b'0') {
+                return true;
+            }
+            from = after.max(from + 1);
+        }
+    }
+    false
 }
 
 fn esc(text: &str) -> String {
@@ -147,16 +283,35 @@ fn split_timestamp(line: &str) -> (Option<&str>, &str) {
 }
 
 /// True for a stack-frame line (`  at foo (bar.go:12)`, `\tFile "x", line 3`).
+///
+/// A frame is a *continuation* of the error above it, which is why this is a
+/// separate answer from the level: the level says "this line is the error", the
+/// frame says "this line belongs to one".
 fn is_trace(line: &str) -> bool {
     let t = line.trim_start();
+
+    // PowerShell's error record: `At line:1 char:1` then a run of `+ ...` lines.
+    // Not indented, but unmistakably the body of one error.
+    if starts_ignore_ascii_case(t, "at line:") || t.starts_with("+ ") {
+        return true;
+    }
     if t.len() == line.len() {
         return false;
     }
-    let lower = t.to_ascii_lowercase();
-    lower.starts_with("at ")
-        || lower.starts_with("file \"")
-        || lower.starts_with("goroutine ")
+
+    starts_ignore_ascii_case(t, "at ")
+        || starts_ignore_ascii_case(t, "file \"")
+        || starts_ignore_ascii_case(t, "goroutine ")
         || t.starts_with("...")
+        // Python points at the failing token under its own source line
+        || t.starts_with('^')
+        // Rust numbers its frames: `   0: std::panicking::begin_panic`
+        || numbered_frame(t)
+}
+
+fn numbered_frame(t: &str) -> bool {
+    let digits = t.bytes().take_while(|b| b.is_ascii_digit()).count();
+    digits > 0 && t[digits..].starts_with(": ") && t[..digits].len() < 4
 }
 
 /// Split a document into blocks plus an outline made of the error lines.
@@ -177,27 +332,40 @@ pub fn render(text: &str, skipped_bytes: usize) -> (Vec<Block>, Vec<OutlineItem>
     }
 
     let lines: Vec<&str> = text.lines().collect();
+    // A frame belongs to the error above it. Tracked across chunks, because a
+    // traceback can straddle the 120-line boundary.
+    let mut after_error = false;
     for (chunk_index, chunk) in lines.chunks(LINES_PER_BLOCK).enumerate() {
         let first_line = chunk_index * LINES_PER_BLOCK + 1;
         let block_index = blocks.len();
+
+        // One classification per line: rendering, the outline and the frame grouping
+        // all ask the same question, and answering it is not free on a big log.
+        let levels: Vec<Level> = chunk.iter().map(|l| Level::of(l)).collect();
 
         let mut html = String::with_capacity(chunk.len() * 96);
         html.push_str("<div class=\"pblock\">");
         for (offset, line) in chunk.iter().enumerate() {
             let number = first_line + offset;
-            let level = Level::of(line);
+            let level = levels[offset];
             let (stamp, rest) = split_timestamp(line);
             let trace = is_trace(line);
+            // The error's own row is loud; its frames keep the hue and drop the weight,
+            // so a 30-line traceback reads as one block rather than 30 alarms.
+            let error_frame = trace && after_error;
+            after_error = level == Level::Error || error_frame;
+
+            let trace_class = match (trace, error_frame) {
+                (false, _) => "",
+                (true, false) => "plog-trace",
+                (true, true) => "plog-trace plog-trace-err",
+            };
 
             html.push_str(&format!(
                 "<div class=\"pline {} {}\" data-n=\"{}\">\
                  <a class=\"dno plno\" data-line=\"{}\">{}</a>\
                  <span class=\"ptext\">",
-                level.class(),
-                if trace { "plog-trace" } else { "" },
-                number,
-                number,
-                number
+                level.class(), trace_class, number, number, number
             ));
             if let Some(stamp) = stamp {
                 html.push_str(&format!("<span class=\"pts\">{}</span>", esc(stamp)));
@@ -207,9 +375,9 @@ pub fn render(text: &str, skipped_bytes: usize) -> (Vec<Block>, Vec<OutlineItem>
         }
         html.push_str("</div>");
 
-        if level_is_worth_navigating(chunk) && outline.len() < MAX_OUTLINE_ERRORS {
+        if levels.contains(&Level::Error) && outline.len() < MAX_OUTLINE_ERRORS {
             for (offset, line) in chunk.iter().enumerate() {
-                if Level::of(line) == Level::Error {
+                if levels[offset] == Level::Error {
                     let number = first_line + offset;
                     outline.push(OutlineItem {
                         level: 2,
@@ -229,10 +397,6 @@ pub fn render(text: &str, skipped_bytes: usize) -> (Vec<Block>, Vec<OutlineItem>
     }
 
     (blocks, outline)
-}
-
-fn level_is_worth_navigating(chunk: &[&str]) -> bool {
-    chunk.iter().any(|l| Level::of(l) == Level::Error)
 }
 
 fn truncate(line: &str, max: usize) -> String {
@@ -362,6 +526,133 @@ mod tests {
         assert!(html.contains("<span class=\"pts\">2026-02-03T14:22:01.118Z</span>"));
         assert!(html.contains("<span class=\"pts\">[14:22:02]</span>"));
         assert!(html.contains(">run start<") || html.contains(" INFO run start"));
+    }
+
+    /// Raw output, the kind an agent writes when it shows you what a command said.
+    /// None of these lines carries a level token.
+    #[test]
+    fn script_errors_are_recognised_without_a_level_token() {
+        // Python
+        assert_eq!(Level::of("Traceback (most recent call last):"), Level::Error);
+        assert_eq!(
+            Level::of("ModuleNotFoundError: No module named 'requests'"),
+            Level::Error
+        );
+        assert_eq!(Level::of("    raise ValueError('boom')"), Level::Plain);
+        // Node / JS
+        assert_eq!(Level::of("TypeError: x is not a function"), Level::Error);
+        assert_eq!(Level::of("Error: Cannot find module 'left-pad'"), Level::Error);
+        assert_eq!(Level::of("Uncaught ReferenceError: foo is not defined"), Level::Error);
+        // Go
+        assert_eq!(Level::of("panic: runtime error: index out of range"), Level::Error);
+        // Java
+        assert_eq!(
+            Level::of("Exception in thread \"main\" java.lang.NullPointerException"),
+            Level::Error
+        );
+        assert_eq!(Level::of("Caused by: java.io.FileNotFoundException: x"), Level::Error);
+    }
+
+    #[test]
+    fn assertions_are_errors() {
+        assert_eq!(Level::of("AssertionError: assert 1 == 2"), Level::Error);
+        assert_eq!(Level::of("AssertionError [ERR_ASSERTION]: 1 == 2"), Level::Error);
+        assert_eq!(Level::of("assertion `left == right` failed"), Level::Error);
+        assert_eq!(Level::of("thread 'main' panicked at src/main.rs:3:5:"), Level::Error);
+        // Rust's follow-up line explains the panic; it is not a new error itself
+        assert_eq!(Level::of("  left: 1"), Level::Plain);
+        // pytest's E marker: the assertion is echoed behind it
+        assert_eq!(Level::of("E       AssertionError: assert [0.05] == [0.05, 0.1]"), Level::Error);
+        assert_eq!(Level::of("E         Right contains one more item: 0.2"), Level::Error);
+        assert_eq!(Level::of("Expected 3 items"), Level::Plain, "a capital E alone is not a marker");
+    }
+
+    #[test]
+    fn shell_and_exit_failures_are_errors() {
+        assert_eq!(Level::of("bash: line 3: foo: command not found"), Level::Error);
+        assert_eq!(Level::of("sh: 1: python3: not found"), Level::Plain, "no tell in this form");
+        assert_eq!(
+            Level::of("zsh: permission denied: ./run.sh"),
+            Level::Error
+        );
+        assert_eq!(
+            Level::of("At line:1 char:1"),
+            Level::Plain,
+            "a location line alone is not the error"
+        );
+        assert_eq!(
+            Level::of("Get-ChildItem : The term 'x' is not recognized as a name of a cmdlet"),
+            Level::Error
+        );
+        assert_eq!(Level::of("npm ERR! code ENOENT"), Level::Error);
+        assert_eq!(Level::of("src/index.ts(3,1): error TS2304: Cannot find name 'x'."), Level::Error);
+        // A nonzero exit is a failure; a zero exit is not
+        assert_eq!(Level::of("exit status 1"), Level::Error);
+        assert_eq!(Level::of("command exited with code 2"), Level::Error);
+        assert_eq!(Level::of("exit status 0"), Level::Plain);
+        assert_eq!(Level::of("  File \"x.py\", line 3, in <module>"), Level::Plain);
+        assert_eq!(Level::of("    process exited with code 0"), Level::Plain);
+    }
+
+    /// The false positives matter more than the misses: a reader who sees red on
+    /// ordinary output stops trusting the colour.
+    ///
+    /// Note the pre-existing rule this deliberately does not touch: a level word in
+    /// the first 64 columns sets the line's level, so a summary like `Errors: 0` still
+    /// reads as an error. That rule is what makes `[Client]:Verbose:...` work.
+    #[test]
+    fn ordinary_lines_stay_ordinary() {
+        assert_eq!(Level::of("checking /etc/hosts"), Level::Plain);
+        assert_eq!(Level::of("no such thing as a free lunch"), Level::Plain);
+        assert_eq!(Level::of("loaded 42 files from services/payment"), Level::Plain);
+        assert_eq!(Level::of("retry policy: exponential backoff"), Level::Plain);
+        assert_eq!(Level::of("assert the invariant, then continue"), Level::Plain);
+        assert_eq!(Level::of("[2026-11-25 20:52:34.779471][Messiah]:Info:Command line: --ignore-shader-error=1"), Level::Info);
+        // An explicit level is the authority for its own line: a warning that quotes
+        // an error stays a warning
+        assert_eq!(
+            Level::of("2026-02-03T14:22:01Z WARN retry attempt 3 failed err=\"permission denied\""),
+            Level::Warn
+        );
+    }
+
+    #[test]
+    fn stack_frames_inherit_the_error_above_them() {
+        let text = "Traceback (most recent call last):\n  File \"x.py\", line 3, in <module>\n    import y\nModuleNotFoundError: No module named 'y'\n";
+        let (blocks, outline) = render(text, 0);
+        let html = &blocks[0].html;
+
+        assert!(html.contains("plog-err"), "the traceback head is red");
+        assert!(
+            html.contains("plog-trace plog-trace-err"),
+            "the File frame under it keeps the error hue"
+        );
+        // The head and the final exception are places worth jumping to
+        assert!(outline.iter().any(|o| o.line == 1));
+        assert!(outline.iter().any(|o| o.line == 4));
+        assert!(!outline.iter().any(|o| o.line == 2), "frames are not outline entries");
+    }
+
+    #[test]
+    fn a_frame_after_no_error_is_just_a_frame() {
+        let text = "INFO server ready\n  at bootstrap (main.go:12)\n";
+        let (blocks, _) = render(text, 0);
+        let html = &blocks[0].html;
+        assert!(html.contains("plog-trace"), "still marked as a frame");
+        assert!(!html.contains("plog-trace-err"), "but not tinted as part of an error");
+    }
+
+    #[test]
+    fn a_rust_backtrace_is_frames_under_an_error() {
+        let text = "thread 'main' panicked at src/main.rs:3:5:\n   0: std::panicking::begin_panic\n   1: mdv::main\n";
+        let (blocks, _) = render(text, 0);
+        let html = &blocks[0].html;
+        assert!(html.contains("plog-err"));
+        assert_eq!(
+            html.matches("plog-trace plog-trace-err").count(),
+            2,
+            "both numbered frames belong to the panic"
+        );
     }
 
     #[test]

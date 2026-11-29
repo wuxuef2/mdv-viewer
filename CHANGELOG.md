@@ -4,6 +4,12 @@
 
 ## Unreleased
 
+### Logs
+
+- **Script errors, stack traces and assertions are shown as errors**: a `.log` / `.txt` view now recognises the output of a failed command, not just formal log levels. Python tracebacks, `ModuleNotFoundError:`, `AssertionError` (including pytest's `E` marker), Rust's `assertion ... failed`, `command not found`, PowerShell's `is not recognized as`, `npm ERR!`, `error TS2304` and a nonzero `exit status` are all tinted and listed in the outline. A stack frame keeps the colour of the error above it and stays out of the outline, so a 30-line traceback reads as one block.
+- Precision is deliberate: an explicit level token still wins over an error shape inside the message, so a `WARN` that quotes `permission denied` stays a warning, and `--ignore-shader-error=1` still stays `Info`.
+- Measured cost of the extra scanning: 10 MB / 150k ordinary lines renders in **127 ms**, 2 MB / 80k dense error lines in **103 ms**, one pass over the file.
+
 ### Reading
 
 - **Quick open finds logs too**: `Ctrl+P` lists `.log` / `.txt` / `.jsonl` and the other plain-text formats next to the reports, instead of a log being reachable only from the command line. Plain text has its own scan budget, so a directory full of dumps cannot push the `.md` files out of the list.

@@ -740,6 +740,9 @@ body.plain-mode .prose > .blk { margin: 0; }
 .plog-warn { box-shadow: inset 3px 0 0 var(--syn-type); }
 .plog-warn .ptext { color: var(--syn-type); }
 .plog-trace .ptext { color: var(--fg-dim); }
+/* A frame under an error is part of that error: same hue as the row that opened it,
+   quieter, so a traceback reads as one block instead of a red line followed by grey. */
+.plog-trace.plog-trace-err .ptext { color: var(--diff-del-fg); opacity: .72; }
 
 .pnote {
   font-family: var(--font-mono);

@@ -26,6 +26,7 @@
 | 几份报告来回对照 | **多标签**，各自记住阅读位置 |
 | 报告里有流程图、时序图 | **mermaid 直接渲染**，语法错误时降级成源码 |
 | agent 说"报告写好了" | `mdv report.md` **直接塞进已开的窗口**（61ms，不弹新窗） |
+| 一条命令失败，吐出四千行输出 | **日志视图**：错误行染色、进大纲，堆栈行归到抛它的那条错误下面 |
 | 读完要回话，却要手打上下文 | 选中按 `y` → `@路径:行号` + 引用块进剪贴板 |
 
 ## 实测（2026-02，Windows 11 / Rust 1.100 / WebView2 158）
@@ -79,6 +80,16 @@ mdv                                # 打开当前目录里最新的 .md
 匹配用 CSS Custom Highlight API 绘制，而不是往 DOM 里插 `<mark>`——每次增量更新都会重写文本节点，插进去的标记会被下一次更新冲掉。所以每次更新后重新计算区间。
 
 搜的是**整个已渲染文档**，不只是可见部分：在日志里就是已加载的全部行。扫描到 4000 个匹配就停，免得一个单字母的查询把窗口卡死。
+
+### 日志与纯文本
+
+`.log`、`.txt`、`.jsonl` 这些不按 Markdown 渲染：一行就是一行，行号可以点。
+
+错误按三层判断，依次优先。行内**大写**的错误词就算数（`Failed`、`ERROR`）——小写的不算，因为命令行里会出现 `--ignore-shader-error=1` 这种。行首附近的**显式级别词**优先于其余两条，所以一条 `WARN` 里引用了 `permission denied` 仍然是警告。以上都没有时，看**这一行长什么样**：Python 的 `Traceback (most recent call last)`、`ModuleNotFoundError:`、`AssertionError`（含 pytest 的 `E` 标记）、Rust 的 `assertion ... failed`、`command not found`、PowerShell 的 `is not recognized as`、`npm ERR!`、`error TS2304`，以及非零的 `exit status`。
+
+堆栈行是**上一条错误的延续**，不是新的错误：它们跟着上面那条错误染色，也不进大纲，所以 30 行的 traceback 是一个整体，而不是 30 条警报。
+
+超大日志只读**尾部 8MB**，界面上方会说明省略了多少。
 
 ### 外观
 
@@ -141,7 +152,7 @@ mdv --diff --path services  # 只看某个子目录
 ## 结构
 
 ```
-crates/core/     纯逻辑，无 UI 依赖，46 个单元测试
+crates/core/     纯逻辑，无 UI 依赖，83 个单元测试
   block.rs       Markdown → 顶层块（每块独立 HTML + 行号 + 大纲 + 列表项拆分）
   patch.rs       块级 diff + 列表项级二级 diff → 游标式指令
   doc.rs         文件重读 → 变更检测 → 产出 Patch
@@ -190,6 +201,6 @@ $env:MDV_PORT_FILE = "C:\tmp\mdv-port.txt"   # 覆盖单实例端口文件位置
 ## 验收
 
 ```powershell
-cargo test                                                  # 60 个单元测试（core 46 + app 14）
+cargo test                                                  # 109 个单元测试（core 83 + app 26）
 powershell -ExecutionPolicy Bypass -File scripts\live-test.ps1   # 真实流式渲染验收
 ```

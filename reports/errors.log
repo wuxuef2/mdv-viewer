@@ -1,0 +1,62 @@
+$ ./ci.sh --verbose        (a failed run, kept verbatim: this is what an agent hands you)
+=== step 1: python unit tests ===
+============================= test session starts ==============================
+collected 12 items
+
+tests/test_retry.py::test_backoff F
+
+=================================== FAILURES ===================================
+__________________________________ test_backoff _________________________________
+
+    def test_backoff():
+        waits = backoff_waits(attempts=3)
+>       assert waits == [0.05, 0.1, 0.2]
+E       AssertionError: assert [0.05, 0.1] == [0.05, 0.1, 0.2]
+E         Right contains one more item: 0.2
+
+tests/test_retry.py:14: AssertionError
+=========================== short test summary info ============================
+FAILED tests/test_retry.py::test_backoff - AssertionError: assert [0.05, ...
+3 passed, 1 failed in 0.42s
+=== step 2: run the scanner ===
+Traceback (most recent call last):
+  File "scripts/scan.py", line 12, in <module>
+    import yaml
+ModuleNotFoundError: No module named 'yaml'
+
+=== step 3: rust build ===
+   Compiling mdv v0.2.0 (C:\work\mdv)
+thread 'main' panicked at crates/app/src/main.rs:42:5:
+assertion `left == right` failed
+  left: 1280
+ right: 1024
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+error: could not compile `mdv` (bin "mdv") due to 1 previous error
+=== step 4: node ===
+node:internal/modules/cjs/loader:1147
+      throw err;
+      ^
+Error: Cannot find module './config'
+Require stack:
+- D:\work\pipeline\index.js
+=== step 5: shell ===
+D:\work> npm run build
+npm ERR! missing script: build
+D:\work> ./run.sh
+bash: line 1: ./run.sh: No such file or directory
+D:\work> python scan.py
+python: can't open file 'scan.py': [Errno 2] No such file or directory
+=== step 6: powershell ===
+PS D:\work> Get-ChildItem x
+Get-ChildItem : The term 'x' is not recognized as a name of a cmdlet, function, script file, or operable program.
+At line:1 char:1
++ Get-ChildItem x
++ ~~~~~~~~~~~~~~~
+    + CategoryInfo          : ObjectNotFound: (x:String) [], CommandNotFoundException
+    + FullyQualifiedErrorId : CommandNotFoundException
+=== step 7: go ===
+panic: runtime error: index out of range [3] with length 3
+goroutine 1 [running]:
+main.scan(...)
+        D:/work/cmd/scan/main.go:31 +0x1d
+exit status 2

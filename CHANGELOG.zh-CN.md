@@ -4,6 +4,12 @@
 
 ## 未发布
 
+### 日志
+
+- **脚本报错、错误堆栈、assert 都按错误显示**：`.log` / `.txt` 不再只认规范日志里的级别词，一条失败命令的原始输出也能认出来。Python 的 traceback、`ModuleNotFoundError:`、`AssertionError`（含 pytest 的 `E` 标记）、Rust 的 `assertion ... failed`、`command not found`、PowerShell 的 `is not recognized as`、`npm ERR!`、`error TS2304`、以及非零 `exit status`，都会染色并进大纲。堆栈行跟着上面那条错误染色，且不进大纲，所以 30 行的 traceback 读起来是一个整体。
+- 精度是刻意的：行首附近的显式级别词仍然压过消息里出现的错误形状，所以 `WARN` 里引用一句 `permission denied` 仍然是警告，`--ignore-shader-error=1` 仍然算 `Info`。
+- 实测这些额外判断的代价：150k 行普通文本（10 MB）**127 ms**，80k 行密集错误（2 MB）**103 ms**，都只过一遍文件。
+
 ### 阅读
 
 - **快速打开也能找日志了**：`Ctrl+P` 的列表里除了报告，还有 `.log` / `.txt` / `.jsonl` 等纯文本，不再只能从命令行打开。纯文本单独算一份扫描额度，所以一堆 dump 挤不掉列表里的 `.md`。

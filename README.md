@@ -24,6 +24,7 @@ You no longer write code by hand, but you still have to read everything your age
 | Comparing several reports | **Tabs**, each remembering its own reading position |
 | Reports containing flowcharts | **mermaid rendered inline**, falling back to source on syntax errors |
 | "The report is ready" | `mdv report.md` lands in the **already-open window** (61ms), no new window |
+| A failed command's 4000 lines of output | **Log view**: errors tinted, in the outline, and stack frames grouped under the error that threw them |
 | Replying means retyping context | Select text, press `y` → an `@path:lines` quote on the clipboard |
 
 ## Measured
@@ -79,6 +80,16 @@ mdv                                # open the newest .md in the current director
 Matches are painted with the CSS Custom Highlight API rather than by injecting markup: every incremental update rewrites text nodes, so wrapped `<mark>` elements would be destroyed by the next patch. The ranges are re-computed after each update instead.
 
 It searches the whole rendered document, not just the visible part -- in a log that means every loaded line. The scan stops at 4000 hits so a one-character query cannot freeze the window.
+
+### Logs and plain text
+
+`.log`, `.txt`, `.jsonl` and their friends are not rendered as Markdown: one line stays one line, with a selectable line number.
+
+Errors are found in three ways, in this order. A **capitalised error word** anywhere in the line counts (`Failed`, `ERROR`) — lowercase ones do not, because command lines contain things like `--ignore-shader-error=1`. An **explicit level token** near the start of the line wins over both others, so a `WARN` line that quotes `permission denied` stays a warning. Failing those, the **shape of the line** decides: a Python traceback head, `ModuleNotFoundError:`, an `AssertionError` (including pytest's `E` marker), Rust's `assertion ... failed`, `command not found`, PowerShell's `is not recognized as`, `npm ERR!`, `error TS2304`, or a nonzero `exit status`.
+
+A stack frame is a continuation, not a new error: frames keep the colour of the error above them and stay out of the outline, so a 30-line traceback reads as one block instead of 30 alarms.
+
+Only the tail 8MB of a huge log is read, announced at the top of the view.
 
 ### Theme
 
@@ -141,7 +152,7 @@ Limits, stated plainly: unified only (no side-by-side), read-only, no hunk foldi
 ## Layout
 
 ```
-crates/core/     pure logic, no UI dependencies, 46 unit tests
+crates/core/     pure logic, no UI dependencies, 83 unit tests
   block.rs       Markdown -> top-level blocks (HTML, line ranges, outline, list items)
   patch.rs       block diff plus list-item second-level diff -> cursor instructions
   doc.rs         reread -> change detection -> Patch
@@ -190,6 +201,6 @@ $env:MDV_PORT_FILE = "C:\tmp\mdv-port.txt"   # override the single-instance port
 ## Verifying
 
 ```powershell
-cargo test                                                  # 60 unit tests (46 core + 14 app)
+cargo test                                                  # 109 unit tests (83 core + 26 app)
 powershell -ExecutionPolicy Bypass -File scripts\live-test.ps1   # real streaming acceptance run
 ```
