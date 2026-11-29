@@ -56,20 +56,23 @@
   };
   const basename = (p) => String(p || "").split("/").pop();
 
-  // Diff mode: a line number is a reference to a source line, which is the whole
-  // point of reading a diff here rather than in a terminal. Click to copy it.
+  // A line number is a reference to a source line, which is the whole point of
+  // reading here rather than in a terminal. Click to copy it: in a diff the path
+  // is the row's file, in a log or a source tab it is the document's own path.
   document.addEventListener("click", (e) => {
     const no = e.target.closest ? e.target.closest(".dno") : null;
     if (!no) return;
+    const line = no.dataset.line;
+    if (!line) return;
     const row = no.closest("tr");
     const file = row ? row.dataset.file : "";
-    const line = no.dataset.line;
-    if (!file || !line) return;
+    const target = file || (no.classList.contains("plno") ? docPath : "");
+    if (!target) return;
     e.preventDefault();
     const removed = no.dataset.side === "old" ? T("diff.oldSide") : "";
     // The reference must be pasteable into a prompt unchanged, so the suffix
     // stays outside the @path:line form.
-    post({ cmd: "copy", text: "@" + file + ":" + line + removed });
+    post({ cmd: "copy", text: "@" + target + ":" + line + removed });
   });
 
   // A link inside a report must never navigate the app away. An external URL goes
@@ -117,6 +120,9 @@
       const row = n.closest("tr");
       const file = row ? row.dataset.file : "";
       if (file) n.title = "@" + file + ":" + n.dataset.line;
+      else if (n.classList.contains("plno") && docPath) {
+        n.title = "@" + docPath + ":" + n.dataset.line;
+      }
     });
 
     const failed = el.querySelector(".mdv-error");
@@ -154,6 +160,7 @@
     highlightBlocks(el);
     highlightDiffRows(el);
     decorateCopy(el);
+    observeCode(el);
   }
 
   // A code block gets a copy button: an agent hands you a snippet to reuse far
@@ -337,6 +344,101 @@
         }
       });
     });
+  }
+
+  /* ==================== source files ==================== */
+
+  // A source tab is one `.pblock` per 120 lines, each row holding its text in
+  // `.ptext`. Colour is applied a block at a time and only when the block comes
+  // near the viewport: a 100k-line generated file is 800 blocks, and colouring
+  // all of them on open would freeze the window for seconds. It is the same trick
+  // mermaid uses, so a file that is still being written only pays for the blocks
+  // that actually arrived.
+  let codeObserver = null;
+
+  function codeObserverInit() {
+    if (codeObserver) return codeObserver;
+    codeObserver = new IntersectionObserver(
+      (entries) => {
+        const hit = entries.filter((e) => e.isIntersecting).map((e) => e.target);
+        hit.forEach((n) => codeObserver.unobserve(n));
+        hit.forEach(paintCode);
+      },
+      // Start a screen early, so the colour is there before the text is
+      { root: scroller, rootMargin: "1000px" }
+    );
+    return codeObserver;
+  }
+
+  function observeCode(el) {
+    const blocks = el.querySelectorAll(".pblock[data-lang]:not([data-hl])");
+    if (!blocks.length) return;
+    const obs = codeObserverInit();
+    blocks.forEach((b) => {
+      b.dataset.hl = "wait";
+      obs.observe(b);
+    });
+  }
+
+  function paintCode(block) {
+    if (!block.isConnected || block.dataset.hl !== "wait") return;
+
+    const lang = hljsLang(block.dataset.lang);
+    const cells = block.querySelectorAll(".ptext");
+    if (!window.hljs || !lang || !cells.length) { block.dataset.hl = "off"; return; }
+
+    // Colour the block in one pass, then cut the markup back into rows. Colouring
+    // line by line would be simpler, but it loses every construct that spans lines
+    // (block comments, docstrings, template literals), which is most of the reason
+    // to colour code at all.
+    const code = Array.prototype.map.call(cells, (c) => c.textContent).join("\n");
+    let rows = null;
+    try {
+      rows = splitHighlighted(
+        window.hljs.highlight(code, { language: lang, ignoreIllegals: true }).value
+      );
+    } catch (e) {
+      // A grammar that throws leaves the block readable, just flat
+    }
+    if (!rows || rows.length !== cells.length) { block.dataset.hl = "off"; return; }
+
+    rows.forEach((html, i) => { cells[i].innerHTML = html; });
+    block.dataset.hl = "done";
+    // The text nodes were replaced, so any find range inside this block is stale
+    if (findOpen) runFind(true);
+  }
+
+  /**
+   * Split highlight.js output at newlines, reopening whatever span a break cut.
+   *
+   * Returns null when the markup is not the balanced spans highlight.js emits; the
+   * caller then leaves the block flat instead of writing broken HTML.
+   */
+  function splitHighlighted(html) {
+    const rows = [];
+    const open = [];   // raw <span ...> tags still waiting for their </span>
+    const token = /<span[^>]*>|<\/span>|\n/g;
+    let row = "";
+    let at = 0;
+    let m;
+    while ((m = token.exec(html))) {
+      row += html.slice(at, m.index);
+      at = token.lastIndex;
+      if (m[0] === "\n") {
+        rows.push(row + "</span>".repeat(open.length));
+        row = open.join("");
+      } else if (m[0] === "</span>") {
+        if (!open.length) return null;
+        open.pop();
+        row += m[0];
+      } else {
+        open.push(m[0]);
+        row += m[0];
+      }
+    }
+    if (open.length) return null;
+    rows.push(row + html.slice(at));
+    return rows;
   }
 
   function applyTailDraft(flag) {
@@ -786,7 +888,10 @@
     docPath = msg.path || "";
     // Diff mode has no tabs and no inbox; the sidebar becomes pure hunk outline.
     document.body.classList.toggle("diff-mode", !!msg.diff);
+    // A log and a source file share the line layout; a source file has no outline
+    // to show, so the pane is hidden rather than left as an empty column.
     document.body.classList.toggle("plain-mode", !!msg.plain);
+    document.body.classList.toggle("code-mode", !!msg.code);
     activeTab = msg.tabId || activeTab;
     relpathEl.textContent = msg.relPath || docPath;
     relpathEl.title = docPath;

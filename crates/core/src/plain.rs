@@ -9,6 +9,9 @@
 //! which the existing incremental patch and scroll anchoring handle exactly like
 //! a Markdown report. Line numbers are the reference: `@path:41` pasted back into
 //! a prompt means the same thing here as it does in a diff.
+//!
+//! Source files reuse the row grid but none of the log reading: they are rendered
+//! by `crate::code`, and share only these helpers.
 
 use crate::block::{Block, BlockKind, OutlineItem};
 use std::path::Path;
@@ -243,7 +246,9 @@ fn nonzero_exit(text: &str) -> bool {
     false
 }
 
-fn esc(text: &str) -> String {
+/// The five characters that matter inside a text row. Shared with `code`, which
+/// renders the same row shape and must escape it identically.
+pub(crate) fn esc(text: &str) -> String {
     let mut out = String::with_capacity(text.len() + 8);
     for ch in text.chars() {
         match ch {
@@ -408,7 +413,9 @@ fn truncate(line: &str, max: usize) -> String {
     format!("{cut}…")
 }
 
-fn push_block(blocks: &mut Vec<Block>, html: String, line_start: u32, line_end: u32) {
+/// A rendered block plus its content hash. Shared with `code`: both views are
+/// lines in blocks, and the block diff only cares about the hash.
+pub(crate) fn push_block(blocks: &mut Vec<Block>, html: String, line_start: u32, line_end: u32) {
     let hash = xxh3_64(html.as_bytes());
     blocks.push(Block {
         html,

@@ -25,6 +25,7 @@ You no longer write code by hand, but you still have to read everything your age
 | Reports containing flowcharts | **mermaid rendered inline**, falling back to source on syntax errors |
 | "The report is ready" | `mdv report.md` lands in the **already-open window** (61ms), no new window |
 | A failed command's 4000 lines of output | **Log view**: errors tinted, in the outline, and stack frames grouped under the error that threw them |
+| The report is not enough; you need the code itself | **Any source file as a tab** (`mdv src/main.rs`): numbered, syntax coloured, watched |
 | Replying means retyping context | Select text, press `y` → an `@path:lines` quote on the clipboard |
 
 ## Measured
@@ -34,7 +35,7 @@ Windows 11, Rust 1.100, WebView2 158:
 | Metric | Value |
 |---|---|
 | Cold start (process start → window handle, median of 5) | **217 ms** |
-| Binary (release, LTO + strip, mermaid included) | **3.75 MB** |
+| Binary (release, LTO + strip, mermaid included) | **3.76 MB** |
 | A 10 MB log file rendered | **127 ms** |
 | Second launch forwarding | **61 ms**, process count stays at 1 |
 | Resident private memory | **233 MB** (37 in mdv, 196 in WebView2 children) |
@@ -64,15 +65,16 @@ Compiling the exe icon calls `rc.exe` from the Windows SDK (installed with Visua
 ```powershell
 mdv report.md                      # open one report
 mdv a.md b.md c.md                 # open three tabs
+mdv src\main.rs                    # open a source file
 mdv reports\                       # open the newest report in that directory
 mdv                                # open the newest .md in the current directory
 ```
 
 **Single instance:** while mdv is running, `mdv other.md` does not open a new window. It adds the file to the existing window, switches to it and exits (61ms). That is exactly what an agent should call when it finishes a report.
 
-**Quick open** (`Ctrl+P`) filters everything under the scan root by file name or path. Logs and plain text are in the same list as the reports: the `.log` behind the report you are reading is one keystroke away.
+**Quick open** (`Ctrl+P`) filters everything under the scan root by file name or path. Logs, plain text and source files are in the same list as the reports: the `.log` and the `.rs` behind the report you are reading are one keystroke away.
 
-**Drag a file onto the window** to open it as a tab, or a folder to open the newest report inside it. A drop is only accepted for files this window can render (Markdown, logs, plain text, folders); dropping an image or an archive is ignored rather than shown as mojibake.
+**Drag a file onto the window** to open it as a tab, or a folder to open the newest report inside it. A drop is only accepted for files this window can render (Markdown, logs, plain text, source code, folders); dropping an image or an archive is ignored rather than shown as mojibake.
 
 ### Find
 
@@ -91,6 +93,24 @@ Errors are found in three ways, in this order. A **capitalised error word** anyw
 A stack frame is a continuation, not a new error: frames keep the colour of the error above them and stay out of the outline, so a 30-line traceback reads as one block instead of 30 alarms.
 
 Only the tail 8MB of a huge log is read, announced at the top of the view.
+
+### Source code
+
+Sometimes the report about a change is not enough and you need the code itself. Any source file opens as a tab:
+
+```powershell
+mdv src\main.rs
+```
+
+- **Numbered lines**: one row per line, so `@src/main.rs:41` is a reference you can paste back into a prompt, exactly like a diff's line numbers. Click a line number to copy it.
+- **Syntax coloured** with the same vendored highlighter and palette as code blocks, applied per 120-line block and only when the block comes near the viewport -- a 100k-line generated file opens instantly and colours itself as you scroll.
+- **Live**: the file is watched, so an agent rewriting the code updates the view without moving your scroll position, the same as a report.
+- **Read from the top**: a log's interesting end is its end, a source file's is its start, so an oversized file keeps its head and says how much was left out.
+- **No log semantics**: a line that says `Error` is not tinted as a failure, because in code it usually is not. Level colouring belongs to logs.
+
+Source files are in quick open (`Ctrl+P`) and can be dropped on the window. They have their own scan budget, so a large `src/` tree cannot push the reports out of the list, and they stay out of the inbox, which is still a list of reports.
+
+There is no symbol outline or folding yet -- `Ctrl+F` is how you find a name in a long file. Colour comes from the vendored highlight.js and its 36 grammars (listed in `web/vendor/README.md`); a language it does not carry (PowerShell, Dart) still opens, numbered and flat.
 
 ### Theme
 
@@ -144,7 +164,7 @@ Limits, stated plainly: unified only (side-by-side is the next release), read-on
 | `g` / `G` | Top / bottom (and resume following) |
 | `f` | Toggle follow mode |
 | `y` | Copy the selection as an `@path:lines` quote |
-| `Ctrl+P` | Quick open: reports, logs and plain text (filter by name or path) |
+| `Ctrl+P` | Quick open: reports, logs, plain text and source files (filter by name or path) |
 | `Ctrl+B` | Show/hide the sidebar |
 | `Ctrl+W` | Close the current tab |
 | `Ctrl+Shift+T` | Reopen the last closed tab (up to 20 back) |
@@ -155,13 +175,15 @@ Limits, stated plainly: unified only (side-by-side is the next release), read-on
 ## Layout
 
 ```
-crates/core/     pure logic, no UI dependencies, 83 unit tests
+crates/core/     pure logic, no UI dependencies, 91 unit tests
   block.rs       Markdown -> top-level blocks (HTML, line ranges, outline, list items)
   patch.rs       block diff plus list-item second-level diff -> cursor instructions
   doc.rs         reread -> change detection -> Patch
   quote.rs       selection -> @path:lines quote
   watch.rs       notify plus a coalescing window (150ms quiet, 400ms cap)
-  inbox.rs       file inventory for the inbox (Markdown) and quick open (plus plain text)
+  plain.rs       log / plain-text rows (levels, timestamps, error outline)
+  code.rs        source files: numbered rows plus the grammar to colour them
+  inbox.rs       file inventory for the inbox (Markdown) and quick open (the rest)
 
 crates/app/      wry + tao shell, IPC, tab management, single-instance forwarding
   single.rs      hands files to the resident instance, then exits
@@ -204,6 +226,6 @@ $env:MDV_PORT_FILE = "C:\tmp\mdv-port.txt"   # override the single-instance port
 ## Verifying
 
 ```powershell
-cargo test                                                  # 109 unit tests (83 core + 26 app)
+cargo test                                                  # 121 unit tests (91 core + 30 app)
 powershell -ExecutionPolicy Bypass -File scripts\live-test.ps1   # real streaming acceptance run
 ```

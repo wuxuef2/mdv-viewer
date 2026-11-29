@@ -33,6 +33,10 @@ const SCAN_LIMIT: usize = 3000;
 /// the report that talks about it, so both belong in the same picker; the cap
 /// keeps a directory of dumps from slowing the scan down.
 const PLAIN_LIMIT: usize = 2000;
+/// Source files quick open offers, on top of reports and plain text. A source tree
+/// is much bigger than a directory of logs, and its own budget keeps it from
+/// pushing the reports out of the list.
+const CODE_LIMIT: usize = 3000;
 /// How many reports the inbox lists at most
 const INBOX_LIMIT: usize = 60;
 /// How many closed tabs Ctrl+Shift+T can walk back through
@@ -57,9 +61,10 @@ struct Tab {
     content: TabContent,
 }
 
-/// A tab is a Markdown report, a plain-text file (log, .txt, .jsonl), or a
-/// repository's uncommitted changes. No renderer knows about the others; the tab
-/// only has to answer the handful of questions the rest of the app asks.
+/// A tab is a Markdown report, a line-oriented text file (a log, `.txt`, `.jsonl`,
+/// or source code), or a repository's uncommitted changes. No renderer knows about
+/// the others; the tab only has to answer the handful of questions the rest of the
+/// app asks.
 enum TabContent {
     Markdown(Doc),
     Plain(plainview::PlainDoc),
@@ -113,6 +118,11 @@ impl Tab {
 
     fn is_diff(&self) -> bool {
         matches!(&self.content, TabContent::Diff(_))
+    }
+
+    /// A source file rather than a log: the frontend hides the outline pane for one.
+    fn is_code(&self) -> bool {
+        matches!(&self.content, TabContent::Plain(p) if p.kind == plainview::Kind::Code)
     }
 
     /// Bring the tab up to date from disk. A patch comes back only when what is
@@ -189,7 +199,7 @@ impl App {
         }
         // The extension picks the renderer, once, at open time. Sniffing content
         // would make the same file render differently depending on its first line.
-        let content = if mdv_core::plain::is_plain_path(&path) {
+        let content = if is_text_file(&path) {
             match plainview::PlainDoc::open(&path) {
                 Ok(p) => TabContent::Plain(p),
                 Err(e) => {
@@ -326,7 +336,8 @@ struct Cli {
     #[arg(long, value_name = "PATH")]
     path: Option<String>,
 
-    /// Markdown files to open (several allowed); a directory opens its newest report
+    /// Files to open: a report, a log or a source file (several allowed);
+    /// a directory opens its newest report
     #[arg(value_name = "PATH")]
     paths: Vec<PathBuf>,
 }
@@ -347,9 +358,15 @@ fn main() -> Result<()> {
     }
 
     let root = scan_root(&args);
-    // Quick open lists logs too: a report and the log it describes are read in the
-    // same window, and before this a .log could only be opened from the command line.
-    let catalog = inbox::scan_readable(&root, SCAN_DEPTH, SCAN_LIMIT, PLAIN_LIMIT);
+    // Quick open lists logs and source files too: a report, the log it describes
+    // and the code it talks about are read in the same window, and before this a
+    // `.log` or a `.rs` could only be opened from the command line.
+    let budget = inbox::Budget {
+        markdown: SCAN_LIMIT,
+        plain: PLAIN_LIMIT,
+        code: CODE_LIMIT,
+    };
+    let catalog = inbox::scan_readable(&root, SCAN_DEPTH, budget);
 
     let mut app = App::new(root, catalog);
 
@@ -812,7 +829,7 @@ fn main() -> Result<()> {
                             eprintln!("linked file not found: {}", target.display());
                             return;
                         }
-                        if !(inbox::is_markdown(&target) || mdv_core::plain::is_plain_path(&target)) {
+                        if !(inbox::is_markdown(&target) || is_text_file(&target)) {
                             eprintln!("cannot display linked file: {}", target.display());
                             return;
                         }
@@ -978,6 +995,7 @@ fn open_js(app: &App) -> String {
         "tailDraft": t.tail_draft(),
         "outline": t.outline(),
         "plain": matches!(t.content, TabContent::Plain(_)),
+        "code": t.is_code(),
     });
 
     // The summary line is what makes a diff view a diff view for the frontend; its
@@ -1109,11 +1127,18 @@ fn resolve_target(args: &[PathBuf]) -> Option<PathBuf> {
     }
 }
 
+/// True for a path the line-oriented renderer handles: a log / plain text file,
+/// or source code. The two have different renderers, but every entry point --
+/// opening, dropping, following a link -- asks the same question.
+fn is_text_file(path: &Path) -> bool {
+    mdv_core::plain::is_plain_path(path) || mdv_core::code::is_code_path(path)
+}
+
 /// True for a path a drop may open: a readable file, or a folder whose newest
 /// report will be opened instead. Dropping something this window cannot display
 /// (`x.png`, `archive.zip`) is ignored rather than rendered as mojibake.
 fn is_droppable(path: &Path) -> bool {
-    path.is_dir() || inbox::is_markdown(path) || mdv_core::plain::is_plain_path(path)
+    path.is_dir() || inbox::is_markdown(path) || is_text_file(path)
 }
 
 /// The most recently modified Markdown in a directory, so a bare `mdv` opens the newest report.
@@ -1164,10 +1189,12 @@ mod tests {
         assert!(is_droppable(Path::new("reports/audit.md")));
         assert!(is_droppable(Path::new("runs/agent.log")));
         assert!(is_droppable(Path::new("out.txt")));
+        assert!(is_droppable(Path::new("src/main.rs")), "source files are readable now");
+        assert!(is_droppable(Path::new("Cargo.toml")));
         // A drop this window cannot render is ignored, not shown as mojibake
         assert!(!is_droppable(Path::new("shot.png")));
         assert!(!is_droppable(Path::new("archive.zip")));
-        assert!(!is_droppable(Path::new("src/main.rs")), "source files are not readable yet");
+        assert!(!is_droppable(Path::new("notes.pdf")));
 
         // A folder is droppable even though it is not a file: it means "newest report inside"
         let dir = std::env::current_dir()

@@ -141,7 +141,9 @@ Responsibilities:
 | `patch` | block diff → cursor instructions; list items get a nested diff |
 | `doc` | reread → cheap change detection → Patch |
 | `watch` | notify plus a coalescing window |
-| `inbox` | inventory of reports, unread by mtime |
+| `inbox` | inventory of reports, unread by mtime; quick open asks for everything readable |
+| `plain` | log / plain-text rows: level tinting, timestamps, an error outline |
+| `code` | source files: numbered rows, the grammar to colour them, no log reading |
 | `quote` | selection → `@path:lines` |
 | `single` | hand files to the resident instance, then exit |
 
@@ -190,6 +192,16 @@ Recursive watch, `.md` only, ignore `.git`/`node_modules`/hidden. **Never read t
 ### 6.8 Performance budget
 
 First paint of 1MB under 150ms; `content-visibility: auto` as free virtualization for large documents; under 50ms per patch; 0% idle CPU.
+
+### 6.9 Source files: code, not a log
+
+A source file could go through the log renderer -- both are lines in blocks -- and for most lines it would look right. The exceptions are exactly the lines that matter: a line containing `ERROR` or `Failed` would be tinted as a failure, and an indented line beginning with `at ` would be treated as a stack frame. So source files get their own renderer (`mdv-core::code`): the same line grid, none of the log reading, plus the grammar name carried on each block.
+
+Three consequences worth keeping:
+
+1. **Read the head, not the tail.** A log's interesting end is its end; a source file's is its start. Oversized source keeps the first 4MB and says how much was dropped -- the opposite trade from the 8MB log tail.
+2. **Colour per block, on approach.** Colour comes from the vendored highlight.js, which highlights a whole string rather than a line. Each 120-line block is highlighted in one pass and then cut back into rows (reopening whatever span a newline split), so multi-line comments and docstrings keep their colour; the work happens only when a block comes near the viewport, so a 100k-line generated file opens as fast as a 100-line one.
+3. **No outline.** Hunks (diff) and error lines (logs) are things the renderer already knows; function boundaries are not, without a real parser per language. An empty pane is more honest than a wrong outline, so the pane is hidden for a source file.
 
 ---
 

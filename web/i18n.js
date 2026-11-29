@@ -42,11 +42,11 @@
 
       "error.render": "（此块渲染失败）",
 
-      "drop.hint": "松开即可打开（报告、日志，或文件夹里最新的一份）",
+      "drop.hint": "松开即可打开（报告、日志、代码，或文件夹里最新的一份）",
 
       "empty.title": "没有打开的报告",
       "empty.hint": "点右上角「⌕ 打开」或按 Ctrl+P 挑一份。",
-      "empty.usage": "也可以从命令行：mdv 某个.md 或 mdv 报告目录",
+      "empty.usage": "也可以从命令行：mdv 某个.md、mdv 源码文件 或 mdv 报告目录",
       "empty.keys": "键位",
       "empty.keys1": "j / k 逐行　d / u 半屏　g / G 首尾",
       "empty.keys2": "f 切换跟随　y 复制选区引用",
@@ -67,6 +67,7 @@
       "diff.oldSide": "（已删除行）",
       "diff.hint": "点行号可复制引用",
       "plain.truncated": "已省略前面的",
+      "code.truncated": "文件太大，省略了后面的",
       "find.placeholder": "在文档中查找…",
       "find.none": "无匹配",
       "find.prev": "上一个 (Shift+Enter)",
@@ -108,11 +109,11 @@
 
       "error.render": "(this block failed to render)",
 
-      "drop.hint": "Drop to open (a report, a log, or the newest file in a folder)",
+      "drop.hint": "Drop to open (a report, a log, code, or the newest file in a folder)",
 
       "empty.title": "No report open",
       "empty.hint": "Click “⌕ Open” in the top right, or press Ctrl+P.",
-      "empty.usage": "From a terminal: mdv some-report.md, or mdv some-directory",
+      "empty.usage": "From a terminal: mdv some-report.md, mdv a source file, or mdv some-directory",
       "empty.keys": "Keys",
       "empty.keys1": "j / k line　d / u half page　g / G top and bottom",
       "empty.keys2": "f toggle follow　y copy selection as a quote",
@@ -133,6 +134,7 @@
       "diff.oldSide": " (removed line)",
       "diff.hint": "click a line number to copy a reference",
       "plain.truncated": "earlier content skipped - showing the last",
+      "code.truncated": "file too large, skipped the last",
       "find.placeholder": "Find in document…",
       "find.none": "no match",
       "find.prev": "Previous (Shift+Enter)",

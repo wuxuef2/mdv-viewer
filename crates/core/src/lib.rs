@@ -4,6 +4,7 @@
 //! instructions; the frontend only applies them to the DOM and keeps the scroll position.
 
 pub mod block;
+pub mod code;
 pub mod diff;
 pub mod doc;
 pub mod inbox;

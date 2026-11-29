@@ -11,6 +11,15 @@
 - Single-instance forwarding works again while a repository view is open: `mdv other.md` adds the file as another tab instead of being ignored.
 - The tab and the window title read `<revision> · <repository>` (`working tree · mdv-viewer`), so two repository views can be told apart.
 
+### Source files
+
+- **Any source file opens as a tab**: `mdv src/main.rs`, quick open, or a drop. One row per line with a clickable number, so `@src/main.rs:41` is a reference you can paste back into a prompt. Clicking a line number copies it -- logs get that for free too.
+- **Syntax coloured** with the highlight.js that was already embedded for code blocks, applied to a whole 120-line block at a time and only when the block comes near the viewport, so a 100k-line generated file opens instantly. Colouring a block in one pass and re-splitting the markup per line keeps multi-line comments and docstrings coloured.
+- **Read from the top, not the tail**: a log's interesting end is its end, a source file's is its start. An oversized file keeps its head and says how much was left out.
+- **No log semantics**: source code goes through its own renderer (`mdv-core::code`), so a line that says `Error` is not tinted as a failure, a leading `[14:22:01]` is not dimmed as a timestamp, and stack frames are not grouped. The file is still watched, so an agent editing it updates the view in place.
+- Quick open and drop accept source files, each kind with its own scan budget so a large `src/` tree cannot crowd the reports out of the list; the inbox stays a list of reports.
+- No symbol outline yet: the outline pane is hidden for a source file rather than left empty. A language the vendored highlighter does not carry (PowerShell, Dart) still opens, numbered and flat.
+
 ## v0.2.0 — logs become readable, and the window learns a few habits
 
 Everything since v0.1.0. The release that makes a *failed run* readable, not just a finished report.

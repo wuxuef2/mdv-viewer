@@ -2,14 +2,14 @@
 
 > **这不是对外文档。** 它是给"下一轮会话"或未来自己的接力说明，所以中文单语，
 > 不按 README 那套中英成对的规则维护。
-> 最后更新：v0.2.0 发布完成后。
+> 最后更新：v0.2.0 发布之后，加入源码阅读。
 
 ---
 
 ## 一分钟摘要
 
 `mdv` 是一个 Rust + WebView2 的**轻量阅读器，用来读 agent 产出的东西**：Markdown 报告、
-代码改动（diff）、日志和纯文本。定位是"vscode 太重"，所以拒绝编辑器和日志平台那类功能。
+代码改动（diff）、日志和纯文本、以及源码文件。定位是"vscode 太重"，所以拒绝编辑器和日志平台那类功能。
 
 **v0.2.0 已经发布**（tag、GitHub Release、zip + sha256 全在）。
 下一个大迭代是**分屏**：用户已批准，要单独发一版（v0.3.0），施工图在下面「分屏（v0.3.0）」一节。
@@ -23,14 +23,15 @@
 HEAD      main = v0.2.0 的 tag + 3 个纯文档提交（无代码差异），`git log -1` 看具体
 提交数    以 `git rev-list --count HEAD` 为准（v0.2.0 发布时是 62；别在文档里写死，写完就过时）
 标签      v0.1.0 -> 79a534d   v0.2.0 -> 056c663（都已推送）
-测试      109 通过（core 83 + app 26），`cargo test` 干净
+测试      121 通过（core 91 + app 30），`cargo test` 干净
 release   v0.2.0 已发布 https://github.com/wuxuef2/mdv-viewer/releases/tag/v0.2.0
           资产 mdv-v0.2.0-win64.zip (2,743,394 B, sha256 3311506918B2D872…) + .sha256
           本地与线上哈希一致，release 页匿名可访问
 工作区    干净
 ```
 
-规模：core 2960 行 / app 2131 行 / 前端 2373 行 / vendor 1.63 MB，release exe 3.75 MB。
+规模：core 3685 行 / app 2635 行 / 前端 2771 行 / vendor 1.63 MB，release exe 3.76 MB
+（冷启动中位数仍是 217ms，5 次实测；二进制比 v0.2.0 的 3.75MB 多了约 14KB）。
 
 **v0.2.0 里哪些结论是"真跑过"的**（不是"编译过了"）：
 
@@ -43,6 +44,17 @@ release   v0.2.0 已发布 https://github.com/wuxuef2/mdv-viewer/releases/tag/v0
 | 拖放遮罩 | GUI 截图（含"默认隐藏"这条，抓出过一次 `hidden` 被 CSS 压掉的 bug） |
 | 流式渲染没退化 | `scripts/live-test.ps1`：追加 6 段，屏幕不动，只出「↓ 6 条更新」 |
 
+**源码阅读（v0.2.0 之后）哪些结论是"真跑过"的**：
+
+| 结论 | 怎么验证的 |
+|---|---|
+| 源码标签 | GUI：`mdv crates/core/src/plain.rs` 截图确认语法色、行号、大纲栏隐藏；滚轮下滚后新块同样被着色（懒着色生效） |
+| 其他语言 | GUI：`web/app.js` 是 JS 语法色；`scripts/publish.ps1` 没有语法，平铺但带行号 |
+| 行号即引用 | GUI：点 `block.rs` 第 8 行行号，剪贴板为 `@crates/core/src/block.rs:8`，并弹「已复制引用」 |
+| 快速打开与转发 | GUI：`Ctrl+P` 列表里出现 `block.rs` 等源码并能打开；`mdv web/app.js` 转发后进程数仍为 1 |
+| 超长与截断 | GUI：14.9MB 的 `.rs` 显示「文件太大，省略了后面的 10.2 MB」，开头正常渲染 |
+| 边改边读 | GUI：打开 `.rs` 后追加 40 行 → `rev 1` + 「↓ 1 条更新」，滚动位置不动 |
+
 ---
 
 ## 仓库结构地图
@@ -53,11 +65,12 @@ release   v0.2.0 已发布 https://github.com/wuxuef2/mdv-viewer/releases/tag/v0
 | `crates/core/src/patch.rs` | 块级增量 diff → `keep/del/ins` + 列表项嵌套 `inner` |
 | `crates/core/src/diff.rs` | 统一 diff 解析 + 渲染（表格、双行号、词级标记） |
 | `crates/core/src/plain.rs` | 纯文本/日志渲染（行、分块、级别、时间戳、错误进大纲） |
+| `crates/core/src/code.rs` | 源码渲染（同一套行网格、不套日志语义、块上带语法名） |
 | `crates/core/src/doc.rs` | 一个 Markdown 文档的装载与重载 |
 | `crates/core/src/watch.rs` | 防抖监听；`markdown_only` 与 unfiltered 两个变体 |
 | `crates/app/src/main.rs` | 窗口、事件循环、IPC、标签、App 状态（~1000 行） |
 | `crates/app/src/diffview.rs` | `mdv --diff`：调 git、合成未跟踪文件、增量刷新 |
-| `crates/app/src/plainview.rs` | 日志 tab：只读尾部 8MB、重载产 patch |
+| `crates/app/src/plainview.rs` | 日志/源码 tab：日志读尾部 8MB、源码读开头 4MB，重载产 patch |
 | `crates/app/src/i18n.rs` | Rust 侧文案 + 语言/主题偏好持久化（进程级单例） |
 | `crates/app/src/web.rs` | 把 `web/*` 内联进页面；解压 hljs/mermaid |
 | `web/app.js` | 全部前端逻辑：块渲染、锚定、跟随、标签、查找、diff 着色 |
@@ -74,14 +87,15 @@ release   v0.2.0 已发布 https://github.com/wuxuef2/mdv-viewer/releases/tag/v0
 | 读报告 | `mdv report.md`、收件箱、快速打开、拖放 | 多标签、大纲、流式渲染、跟随模式 |
 | 读代码改动 | `mdv --diff [--staged] [--path]` | 双行号、词级高亮、未跟踪文件、实时刷新 |
 | 读日志/纯文本 | `mdv app.log`、快速打开、链接跳转、拖放 | 级别着色、**脚本报错/堆栈/assert 识别**、错误进大纲、尾部 8MB 截断 |
+| 读源码 | `mdv src/main.rs`、快速打开、拖放 | 行号可点（复制 `@path:line`）、语法着色（按块、接近视口才染）、实时刷新、源文件不上日志色、读开头 4MB |
 | 查找 | `Ctrl+F` 或 `/` | 计数、Enter/Shift+Enter 跳转 |
 | 后退/前进 | `Alt+←` / `Alt+→` | 历史是 (标签, 滚动比例)，含大纲/脚注跳转 |
 | 恢复标签 | `Ctrl+Shift+T` | 栈深 20，已开/已删的条目跳过 |
-| 拖放 | 把文件拖到窗口 | 文件夹→里面最新的报告；只收 md/纯文本/文件夹 |
+| 拖放 | 把文件拖到窗口 | 文件夹→里面最新的报告；只收 md/纯文本/源码/文件夹 |
 | 主题 | 工具栏 ☀/☾ | 自动/浅色/深色，烘进页面无闪烁 |
 | 语言 | 工具栏 自动/中文/EN | 两份字典 |
 | 链接 | 报告内点击 | 外链→浏览器、相对→新标签、锚点→滚动 |
-| 复制 | 代码块悬停 ⧉、`y` 引用选区、行号点击 | 剪贴板 + toast |
+| 复制 | 代码块悬停 ⧉、`y` 引用选区、行号点击（日志/源码/diff） | 剪贴板 + toast |
 | 单实例 | 再开 `mdv x.md` | 转发到已开窗口，61ms |
 
 ---
@@ -93,7 +107,7 @@ release   v0.2.0 已发布 https://github.com/wuxuef2/mdv-viewer/releases/tag/v0
 | 1 | **分屏** | 1 天+ | 报告 + diff 并排。**施工图在上面**，用户要求单独发一版（v0.3.0） |
 | 5 | 打开文件对话框 | 1 小时 | 无命令行时的入口（拖放已经覆盖大半） |
 | 7 | KaTeX 公式 | 半天 | 同 mermaid 路子 vendor 一个 gz |
-| 8 | `@file:line` 引用可点击 | 半天 | 需先支持"读任意源文件" |
+| 8 | `@file:line` 引用可点击 | 半天 | 前置的"读任意源文件"**已完成**；剩下把渲染出来的引用变成可点跳转 |
 | 9 | 跨文件全文搜索 | 1 天 | 在收件箱里找"哪份报告提到 retry" |
 | 10 | 导出 PDF | 半天 | |
 
@@ -206,6 +220,14 @@ release   v0.2.0 已发布 https://github.com/wuxuef2/mdv-viewer/releases/tag/v0
 14. **`hidden` 属性管不住 CSS 里的 `display`**：作者样式会压过 UA 的 `[hidden]{display:none}`，
     `#dropzone` 因此一度常驻在每一帧上。凡是带 `display` 的浮层都要补
     `#x[hidden]{display:none}`（`#find` 早就这么写了）。
+15. **源码不是日志**：`mdv-core::code` 和 `plain` 只共享行网格，**不共享任何日志判断**
+    （代码里的 `ERROR` 不是错误行，`at ...` 不是堆栈帧，行首 `[...]` 不当时间戳）。
+    源码读**开头** 4MB（日志读尾部 8MB），因为源码有用的部分在开头。
+    着色在前端：每块 120 行整块 highlight，再把 HTML 按行拆开、重开被换行切断的 span
+    （`splitHighlighted`），多行注释才不掉色；只对接近视口的块做，大文件才不会卡。
+16. **行号即引用**：`code`/`plain` 的行号 `<a class="dno plno">` 点一下就复制
+    `@<docPath>:<line>`（`docPath` 是当前标签的路径）；diff 的行号仍从 `tr.dataset.file`
+    取仓库相对路径。两者共用 `.dno` 的点击处理，靠有没有 `tr` 区分。
 
 ---
 
@@ -213,7 +235,7 @@ release   v0.2.0 已发布 https://github.com/wuxuef2/mdv-viewer/releases/tag/v0
 
 ```powershell
 $env:PATH = "$env:USERPROFILE\.cargo\bin;$env:PATH"   # cargo 不在默认 PATH
-cargo test                        # 期望 109 通过（83 + 26）
+cargo test                        # 期望 121 通过（91 + 30）
 node --check web/app.js
 node --check web/i18n.js
 node --check web/theme.js
@@ -228,6 +250,8 @@ cargo build --release             # 同时验证 rc.exe 图标生成
 | `reports/sample.log` | 级别着色、时间戳淡化、错误下面的栈行染色 |
 | `reports/errors.log` | **脚本报错/堆栈/assert 识别**：python traceback、pytest `E`、rust panic、node、shell、powershell、go panic、`exit status 2` |
 | `reports/link-test.md` | 外链/相对 md/相对 log 三种链接行为 |
+| 任意 `.rs`（本仓库源码） | 源码标签：语法色、行号点击复制、大纲栏隐藏、滚动到哪里染到哪里 |
+| `scripts/publish.ps1` | 没有语法的语言（PowerShell）是**平铺**的：有行号、不上色 |
 
 **真实日志**（用户机器上，非仓库资产）：
 `C:\Users\huangwenjun\Documents\我的POPO\{log_old_0.txt, log_old_3.txt, ClientLog-26-11-25@20.52.34-#18980.txt}`
@@ -278,6 +302,8 @@ cargo build --release             # 同时验证 rc.exe 图标生成
 1. **先 `cargo test` + `git log -3` 核对状态**（上面"现在的状态"那一段）
 2. **继续分屏，从第二步（per-pane 状态）开始**：第一步已在 `feat(app): a repository view is a tab`
    落地并验证过，第二步不动 Rust，只动 `web/app.js`；第三步是布局与焦点
-3. 分屏之后的高性价比小口子：打开文件对话框、KaTeX、`@file:line` 可点击、跨文件搜索、导出 PDF
+3. 分屏之后的高性价比小口子：打开文件对话框、KaTeX、`@file:line` 可点击、跨文件搜索、导出 PDF。
+   源码阅读已经落地；如果下一步想加强它，最划算的是**符号大纲**（按语言抓 `fn`/`class`/`def`
+   这类行），但那需要每种语言各写一小段判断和对应的单测，别在一个提交里顺手做
 4. 发下一版时注意：`scripts/publish.ps1` 的**发布那一步在本机会卡住**（构建/打包/推送正常），
    发布用 `scripts/release-payload.py` + 两条 `curl`（`docs/PUBLISHING.md` 有完整命令和原因）

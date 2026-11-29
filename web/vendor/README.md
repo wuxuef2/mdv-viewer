@@ -15,3 +15,19 @@ Sources:
 - <https://cdn.jsdelivr.net/npm/mermaid@12.4.0/dist/mermaid.min.js>
 
 To upgrade, replace the `.gz` file and keep the licence file beside it.
+
+## What the highlight.js build contains
+
+The cdnjs "common" build, 36 grammars:
+
+```
+bash  c  cpp  csharp  css  diff  go  graphql  ini  java  javascript  json
+kotlin  less  lua  makefile  markdown  objectivec  perl  php  php-template
+plaintext  python  python-repl  r  ruby  rust  scss  shell  sql  swift
+typescript  vbnet  wasm  xml  yaml
+```
+
+Source files name their grammar directly (`mdv_core::code`), so a new extension
+there has to pick a name from this list. Anything else renders flat, which is the
+intended fallback rather than an error -- a missing grammar is not a reason to
+refuse to show a file.

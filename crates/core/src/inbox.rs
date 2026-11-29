@@ -1,8 +1,8 @@
 //! Directory scanning: find every file worth showing.
 //!
-//! The inbox lists reports only, but quick open also offers logs and plain text,
-//! because those are opened from the same window and typing their path on the
-//! command line was the only way to reach them before.
+//! The inbox lists reports only, but quick open also offers logs, plain text and
+//! source code, because those are opened from the same window and typing their
+//! path on the command line was the only way to reach them before.
 
 use std::path::{Path, PathBuf};
 
@@ -22,36 +22,51 @@ const SKIP_DIRS: &[&str] = &[
     ".vscode",
 ];
 
+/// How many files of each kind one scan may collect.
+///
+/// Every kind has its own budget so that, whatever the tree looks like, the
+/// reports are found first: a directory of dumps or a large source tree must not
+/// crowd the `.md` files out of quick open.
+#[derive(Debug, Clone, Copy)]
+pub struct Budget {
+    pub markdown: usize,
+    pub plain: usize,
+    pub code: usize,
+}
+
 /// Collect Markdown files recursively.
 pub fn scan_markdown(root: &Path, max_depth: usize, max_files: usize) -> Vec<PathBuf> {
-    scan(root, max_depth, max_files, 0)
+    scan(
+        root,
+        max_depth,
+        Budget {
+            markdown: max_files,
+            plain: 0,
+            code: 0,
+        },
+    )
 }
 
-/// Collect Markdown plus plain-text files, the two things this app can display.
+/// Collect everything this window can display: Markdown, plain text and source code.
 ///
-/// Reports and logs get separate budgets so that a directory of dumps cannot
-/// crowd the reports out of quick open: whatever the tree looks like, the
-/// `.md` files are found first.
-pub fn scan_readable(
-    root: &Path,
-    max_depth: usize,
-    max_markdown: usize,
-    max_plain: usize,
-) -> Vec<PathBuf> {
-    scan(root, max_depth, max_markdown, max_plain)
+/// Reports and the two line-oriented kinds get separate budgets, so a directory
+/// of dumps cannot crowd the reports out of quick open.
+pub fn scan_readable(root: &Path, max_depth: usize, budget: Budget) -> Vec<PathBuf> {
+    scan(root, max_depth, budget)
 }
 
-fn scan(root: &Path, max_depth: usize, max_markdown: usize, max_plain: usize) -> Vec<PathBuf> {
+fn scan(root: &Path, max_depth: usize, budget: Budget) -> Vec<PathBuf> {
     let mut found = Found {
         markdown: Vec::new(),
         plain: Vec::new(),
-        max_markdown,
-        max_plain,
+        code: Vec::new(),
+        budget,
     };
     walk(root, 0, max_depth, &mut found);
 
     let mut out = found.markdown;
     out.extend(found.plain);
+    out.extend(found.code);
     out.sort();
     out.dedup();
     out
@@ -61,14 +76,16 @@ fn scan(root: &Path, max_depth: usize, max_markdown: usize, max_plain: usize) ->
 struct Found {
     markdown: Vec<PathBuf>,
     plain: Vec<PathBuf>,
-    max_markdown: usize,
-    max_plain: usize,
+    code: Vec<PathBuf>,
+    budget: Budget,
 }
 
 impl Found {
-    /// Both budgets full: the rest of the tree has nothing left to give.
+    /// Every budget full: the rest of the tree has nothing left to give.
     fn full(&self) -> bool {
-        self.markdown.len() >= self.max_markdown && self.plain.len() >= self.max_plain
+        self.markdown.len() >= self.budget.markdown
+            && self.plain.len() >= self.budget.plain
+            && self.code.len() >= self.budget.code
     }
 }
 
@@ -94,11 +111,17 @@ fn walk(dir: &Path, depth: usize, max_depth: usize, found: &mut Found) {
             }
             walk(&path, depth + 1, max_depth, found);
         } else if is_markdown(&path) {
-            if found.markdown.len() < found.max_markdown {
+            if found.markdown.len() < found.budget.markdown {
                 found.markdown.push(path);
             }
-        } else if crate::plain::is_plain_path(&path) && found.plain.len() < found.max_plain {
-            found.plain.push(path);
+        } else if crate::plain::is_plain_path(&path) {
+            if found.plain.len() < found.budget.plain {
+                found.plain.push(path);
+            }
+        } else if crate::code::is_code_path(&path) {
+            if found.code.len() < found.budget.code {
+                found.code.push(path);
+            }
         }
     }
 }
@@ -247,36 +270,68 @@ mod tests {
     }
 
     #[test]
-    fn scan_readable_adds_logs_without_crowding_out_reports() {
+    fn scan_readable_adds_logs_and_code_without_crowding_out_reports() {
         let root = std::env::current_dir()
             .unwrap()
             .join(format!("mdv-scan-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(root.join("logs")).unwrap();
+        std::fs::create_dir_all(root.join("src")).unwrap();
 
         std::fs::write(root.join("report.md"), "# report\n").unwrap();
         std::fs::write(root.join("logs/run.log"), "INFO ok\n").unwrap();
         std::fs::write(root.join("logs/tail.txt"), "text\n").unwrap();
+        std::fs::write(root.join("src/main.rs"), "fn main() {}\n").unwrap();
         std::fs::write(root.join("Cargo.toml"), "[package]\n").unwrap();
+        std::fs::write(root.join("shot.png"), [0x89u8, b'P', b'N', b'G']).unwrap();
 
-        // The inbox stays a list of reports: no logs, no stray formats
+        // The inbox stays a list of reports: no logs, no source, no stray formats
         let md = scan_markdown(&root, 3, 100);
         assert_eq!(md.len(), 1, "only the .md counts for the inbox");
         assert!(is_markdown(&md[0]));
 
-        // Quick open gets both kinds
-        let all = scan_readable(&root, 3, 100, 100);
-        assert_eq!(all.len(), 3, "report, log and txt; not Cargo.toml");
-        assert!(all.iter().any(|p| p.ends_with("run.log")));
-        assert!(all.iter().any(|p| p.ends_with("tail.txt")));
+        // Quick open gets all three kinds
+        let every = Budget {
+            markdown: 100,
+            plain: 100,
+            code: 100,
+        };
+        let all = scan_readable(&root, 3, every);
+        assert_eq!(
+            all.len(),
+            5,
+            "report, log, txt, main.rs and Cargo.toml; not the png"
+        );
+        assert!(all.iter().any(|p| p.ends_with("main.rs")));
+        assert!(all.iter().any(|p| p.ends_with("Cargo.toml")));
 
-        // Logs have their own budget, so a report is still found when it runs out
-        let reports_first = scan_readable(&root, 3, 100, 1);
-        assert_eq!(reports_first.len(), 2);
+        // Each budget is independent: running out of one must not cost another kind
+        let no_code = scan_readable(
+            &root,
+            3,
+            Budget {
+                markdown: 100,
+                plain: 100,
+                code: 0,
+            },
+        );
+        assert_eq!(no_code.len(), 3, "report and the two plain files");
+        assert!(no_code.iter().any(|p| p.ends_with("report.md")));
+
+        let reports_first = scan_readable(
+            &root,
+            3,
+            Budget {
+                markdown: 100,
+                plain: 1,
+                code: 100,
+            },
+        );
         assert!(
             reports_first.iter().any(|p| p.ends_with("report.md")),
             "the plain-text budget running out must not cost us the report"
         );
+        assert!(reports_first.iter().any(|p| p.ends_with("main.rs")));
 
         let _ = std::fs::remove_dir_all(&root);
     }

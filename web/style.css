@@ -712,6 +712,14 @@ pre:hover[data-lang]::before { opacity: 0; }
 body.plain-mode .prose { max-width: none; }
 body.plain-mode .prose > .blk { margin: 0; }
 
+/* A source file has no outline yet: hiding the pane beats an empty column under
+   a heading that promises navigation. */
+body.code-mode .side-head[data-i18n="side.outline"], body.code-mode #outline { display: none; }
+
+/* Ligatures draw `!=` as one glyph. Pretty in a code block you skim; wrong when
+   the exact characters are what you are reading. */
+body.code-mode .ptext { font-variant-ligatures: none; }
+
 .pblock { margin: 0 0 2px; }
 .pline {
   display: flex;
