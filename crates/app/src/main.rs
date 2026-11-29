@@ -35,6 +35,8 @@ const SCAN_LIMIT: usize = 3000;
 const PLAIN_LIMIT: usize = 2000;
 /// How many reports the inbox lists at most
 const INBOX_LIMIT: usize = 60;
+/// How many closed tabs Ctrl+Shift+T can walk back through
+const CLOSED_LIMIT: usize = 20;
 
 /// Events posted from background threads to the UI thread.
 enum UserEvent {
@@ -125,6 +127,8 @@ struct App {
     seen: HashMap<PathBuf, SystemTime>,
     /// Inbox contents, newest first
     entries: Vec<mdv_core::Entry>,
+    /// Reports closed in this session, oldest first; Ctrl+Shift+T pops the newest
+    closed: Vec<PathBuf>,
     /// Set in `--diff` mode. When present the window shows the repository diff
     /// instead of report tabs; the two views never mix.
     diff: Option<diffview::DiffView>,
@@ -141,6 +145,7 @@ impl App {
             root,
             seen: HashMap::new(),
             entries: Vec::new(),
+            closed: Vec::new(),
             diff: None,
         }
     }
@@ -207,6 +212,8 @@ impl App {
 
     fn close(&mut self, id: u64) {
         if let Some(idx) = self.index_of_id(id) {
+            let path = self.tabs[idx].path().to_path_buf();
+            push_closed(&mut self.closed, path);
             self.tabs.remove(idx);
             if self.active >= self.tabs.len() {
                 self.active = self.tabs.len().saturating_sub(1);
@@ -214,6 +221,22 @@ impl App {
                 self.active -= 1;
             }
         }
+    }
+
+    /// Bring back the most recently closed report. Returns the path it reopened.
+    ///
+    /// A closed entry whose file is gone, or which is open again by other means,
+    /// is skipped rather than making the whole keypress fail.
+    fn reopen(&mut self) -> Option<PathBuf> {
+        while let Some(path) = self.closed.pop() {
+            if !path.is_file() || self.tabs.iter().any(|t| t.path() == path) {
+                continue;
+            }
+            if self.open(path.clone()) {
+                return Some(path);
+            }
+        }
+        None
     }
 
     fn activate(&mut self, id: u64) {
@@ -240,6 +263,18 @@ impl App {
             .iter()
             .find(|t| t.path() == path)
             .map(|t| t.id)
+    }
+}
+
+/// Remember a closed report, newest last.
+///
+/// Closing the same file again moves its entry up instead of stacking a duplicate:
+/// otherwise one Ctrl+Shift+T would appear to do nothing at all.
+fn push_closed(closed: &mut Vec<PathBuf>, path: PathBuf) {
+    closed.retain(|p| *p != path);
+    closed.push(path);
+    if closed.len() > CLOSED_LIMIT {
+        closed.remove(0);
     }
 }
 
@@ -406,6 +441,20 @@ fn main() -> Result<()> {
     event_loop.run(move |event, _target, control_flow| {
         *control_flow = ControlFlow::Wait;
 
+        // Every route that opens a file ends the same way: watch it, count it read,
+        // then push the three things the frontend redraws. One place, so a new route
+        // cannot forget the inbox or the window title.
+        let reveal = |app: &mut App, path: &Path| {
+            app.open(path.to_path_buf());
+            spawn_watch(app, changed_proxy.clone(), path);
+            app.mark_seen(path);
+            app.refresh_inbox();
+            push(&webview, &inbox_js(app));
+            push(&webview, &state_js(app));
+            push(&webview, &open_js(app));
+            window.set_title(&window_title(app));
+        };
+
         match event {
             Event::WindowEvent {
                 event: WindowEvent::CloseRequested,
@@ -469,15 +518,8 @@ fn main() -> Result<()> {
                     return;
                 }
                 for p in paths {
-                    app.open(p.clone());
-                    spawn_watch(&mut app, changed_proxy.clone(), &p);
-                    app.mark_seen(&p);
+                    reveal(&mut app, &p);
                 }
-                app.refresh_inbox();
-                push(&webview, &inbox_js(&app));
-                push(&webview, &state_js(&app));
-                push(&webview, &open_js(&app));
-                window.set_title(&window_title(&app));
             }
 
             Event::UserEvent(UserEvent::Ipc(body)) => {
@@ -508,15 +550,7 @@ fn main() -> Result<()> {
                         let Some(path) = value.get("path").and_then(|p| p.as_str()) else {
                             return;
                         };
-                        let path = PathBuf::from(path);
-                        app.open(path.clone());
-                        spawn_watch(&mut app, changed_proxy.clone(), &path);
-                        app.mark_seen(&path);
-                        app.refresh_inbox();
-                        push(&webview, &inbox_js(&app));
-                        push(&webview, &state_js(&app));
-                        push(&webview, &open_js(&app));
-                        window.set_title(&window_title(&app));
+                        reveal(&mut app, Path::new(path));
                     }
 
                     Some("activate") => {
@@ -685,14 +719,21 @@ fn main() -> Result<()> {
                             eprintln!("cannot display linked file: {}", target.display());
                             return;
                         }
-                        app.open(target.clone());
-                        spawn_watch(&mut app, changed_proxy.clone(), &target);
-                        app.mark_seen(&target);
-                        app.refresh_inbox();
-                        push(&webview, &inbox_js(&app));
-                        push(&webview, &state_js(&app));
-                        push(&webview, &open_js(&app));
-                        window.set_title(&window_title(&app));
+                        reveal(&mut app, &target);
+                    }
+
+                    Some("reopen") => {
+                        match app.reopen() {
+                            Some(path) => reveal(&mut app, &path),
+                            // Silent failure would look like a broken shortcut
+                            None => push(
+                                &webview,
+                                &format!(
+                                    "window.mdv.toast({})",
+                                    js_string(i18n::t("toast.noClosedTab"))
+                                ),
+                            ),
+                        }
                     }
 
                     Some("copy") => {
@@ -1022,5 +1063,35 @@ mod tests {
         assert_eq!(rel_to(root, Path::new(r"C:\w\reports\a.md")), "a.md");
         // Keep the absolute path when the file is outside the root
         assert_eq!(rel_to(root, Path::new(r"D:\x.md")), "D:/x.md");
+    }
+
+    #[test]
+    fn a_report_closed_twice_is_stacked_once() {
+        let mut closed = Vec::new();
+        push_closed(&mut closed, PathBuf::from("a.md"));
+        push_closed(&mut closed, PathBuf::from("b.md"));
+        push_closed(&mut closed, PathBuf::from("a.md"));
+
+        assert_eq!(
+            closed,
+            vec![PathBuf::from("b.md"), PathBuf::from("a.md")],
+            "re-closing moves the entry up instead of duplicating it"
+        );
+    }
+
+    #[test]
+    fn the_closed_stack_forgets_the_oldest() {
+        let mut closed = Vec::new();
+        for i in 0..CLOSED_LIMIT + 5 {
+            push_closed(&mut closed, PathBuf::from(format!("{i}.md")));
+        }
+
+        assert_eq!(closed.len(), CLOSED_LIMIT);
+        assert_eq!(closed.first().unwrap(), &PathBuf::from("5.md"));
+        assert_eq!(
+            closed.last().unwrap(),
+            &PathBuf::from(format!("{}.md", CLOSED_LIMIT + 4)),
+            "the newest is the one Ctrl+Shift+T opens first"
+        );
     }
 }

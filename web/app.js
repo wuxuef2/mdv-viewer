@@ -1267,6 +1267,8 @@
     if (ctrl && (k === "p" || k === "P")) { openQuick(); e.preventDefault(); return; }
     if (ctrl && (k === "b" || k === "B")) { toggleSide(); e.preventDefault(); return; }
     if (ctrl && (k === "w" || k === "W")) { post({ cmd: "close", id: activeTab }); e.preventDefault(); return; }
+    // Shift makes `key` an uppercase "T", so both cases are matched
+    if (ctrl && e.shiftKey && (k === "t" || k === "T")) { post({ cmd: "reopen" }); e.preventDefault(); return; }
     if (ctrl && (k === "r" || k === "R")) { post({ cmd: "reload" }); e.preventDefault(); return; }
     if (ctrl && k === "Tab") {
       post({ cmd: e.shiftKey ? "prev" : "next" });

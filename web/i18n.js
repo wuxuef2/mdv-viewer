@@ -38,6 +38,7 @@
       "toast.paused": "已暂停跟随",
       "toast.renderFailed": "渲染失败: ",
       "toast.patchFailed": "增量更新失败: ",
+      "toast.noClosedTab": "没有可恢复的标签了",
 
       "error.render": "（此块渲染失败）",
 
@@ -101,6 +102,7 @@
       "toast.paused": "Follow paused",
       "toast.renderFailed": "Render failed: ",
       "toast.patchFailed": "Incremental update failed: ",
+      "toast.noClosedTab": "No closed tab left to restore",
 
       "error.render": "(this block failed to render)",
 

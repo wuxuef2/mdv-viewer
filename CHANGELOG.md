@@ -8,6 +8,7 @@
 
 - **Quick open finds logs too**: `Ctrl+P` lists `.log` / `.txt` / `.jsonl` and the other plain-text formats next to the reports, instead of a log being reachable only from the command line. Plain text has its own scan budget, so a directory full of dumps cannot push the `.md` files out of the list.
 - **Back and forward**: `Alt+←` / `Alt+→` walk back through the tabs you visited and the passages you jumped to from the outline or a footnote, landing on the spot you left rather than at the top of the file. Closed tabs drop out of the history instead of breaking it.
+- **Reopen a closed tab** with `Ctrl+Shift+T`, up to 20 deep. A closed file whose tab is already open again, or whose file has been deleted, is skipped rather than wasting the keypress; with nothing left to restore you get a toast instead of silence.
 
 ## v0.1.0 — first release
 

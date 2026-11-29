@@ -254,6 +254,8 @@ pub fn t(key: &str) -> &'static str {
         (Lang::En, "toast.copyFailed") => "Copy failed (clipboard unavailable)",
         (Lang::Zh, "toast.mermaidFailed") => "图表渲染器解压失败",
         (Lang::En, "toast.mermaidFailed") => "Could not decompress the diagram renderer",
+        (Lang::Zh, "toast.noClosedTab") => "没有可恢复的标签了",
+        (Lang::En, "toast.noClosedTab") => "No closed tab left to restore",
         (Lang::Zh, "title.untitled") => "未命名",
         (Lang::En, "title.untitled") => "untitled",
         (Lang::Zh, "diff.title") => "代码改动",
@@ -351,6 +353,7 @@ mod tests {
             "toast.copied",
             "toast.copyFailed",
             "toast.mermaidFailed",
+            "toast.noClosedTab",
             "title.untitled",
         ];
         for key in keys {
