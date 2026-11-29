@@ -6,6 +6,7 @@
 //!   3. 多个报告用标签页并排开工（操作习惯对齐 VS Code）；
 //!   4. 选中一段文字，按 y 复制成 `@path:行号` 引用，粘回给 agent。
 
+mod single;
 mod web;
 
 use anyhow::Result;
@@ -31,6 +32,8 @@ enum UserEvent {
     Changed(PathBuf),
     /// 前端 postMessage 过来的消息体（JSON）
     Ipc(String),
+    /// 另一个 mdv 进程把手上的文件交接过来了（空列表 = 只是叫我把窗口拿到前面）
+    OpenPaths(Vec<PathBuf>),
 }
 
 struct Tab {
@@ -135,24 +138,32 @@ impl App {
 
 fn main() -> Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
+
+    // 命令行上真实存在的文件
+    let arg_files: Vec<PathBuf> = args
+        .iter()
+        .map(PathBuf::from)
+        .filter(|p| p.is_file())
+        .collect();
+
+    // 已经有实例在跑 → 把文件交给它，自己安静退出。
+    // 这样 agent 收尾时一句 `mdv report.md`，报告直接出现在正在看的窗口里。
+    if single::try_handoff(&arg_files) {
+        return Ok(());
+    }
+
     let root = scan_root(&args);
     let catalog = inbox::scan_markdown(&root, SCAN_DEPTH, SCAN_LIMIT);
 
     let mut app = App::new(root, catalog);
 
     // 命令行给了几个文件就开几个标签；没给就打开当前目录里最新的那份
-    let files: Vec<PathBuf> = args
-        .iter()
-        .map(PathBuf::from)
-        .filter(|p| p.is_file())
-        .collect();
-
-    if files.is_empty() {
+    if arg_files.is_empty() {
         if let Some(p) = resolve_target(&args) {
             app.open(p);
         }
     } else {
-        for f in files {
+        for f in arg_files {
             app.open(f);
         }
     }
@@ -199,6 +210,16 @@ fn main() -> Result<()> {
     // 运行期新开标签时要用它起监听（闭包里拿不到 EventLoop，只能提前持有）
     let changed_proxy = event_loop.create_proxy();
 
+    // 单实例转发：后来的 mdv 进程把文件交给我们
+    let open_proxy = event_loop.create_proxy();
+    if single::spawn_server(move |paths| {
+        let _ = open_proxy.send_event(UserEvent::OpenPaths(paths));
+    })
+    .is_none()
+    {
+        eprintln!("单实例转发不可用（每次启动都会开新窗口）");
+    }
+
     let mut clipboard = arboard::Clipboard::new().ok();
 
     event_loop.run(move |event, _target, control_flow| {
@@ -235,6 +256,22 @@ fn main() -> Result<()> {
                 }
                 // 标题可能变了（agent 改了一级标题），标签栏要跟上
                 push(&webview, &state_js(&app));
+                window.set_title(&window_title(&app));
+            }
+
+            Event::UserEvent(UserEvent::OpenPaths(paths)) => {
+                if paths.is_empty() {
+                    // 只是叫我把窗口拿到前面来
+                    window.set_visible(true);
+                    window.set_focus();
+                    return;
+                }
+                for p in paths {
+                    app.open(p.clone());
+                    spawn_watch(&mut app, changed_proxy.clone(), &p);
+                }
+                push(&webview, &state_js(&app));
+                push(&webview, &open_js(&app));
                 window.set_title(&window_title(&app));
             }
 
