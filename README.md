@@ -92,6 +92,7 @@ What it gives you:
 
 - **Dual line numbers** (old and new), so a reference is unambiguous
 - **Word-level marks**: only the words that actually differ are highlighted, not whole lines
+- **Syntax coloured** for the common languages, in both themes
 - **Hunks in the outline**, so the sidebar doubles as navigation in a 40-hunk change
 - **Click a line number** to copy `@path:line` for pasting back into a prompt; deleted lines say so
 - **Live**: the repository is watched, so the view follows an agent's edits within ~150ms without moving your scroll position

@@ -21,6 +21,11 @@ const JS: &str = include_str!("../../../web/app.js");
 /// The gzipped mermaid UMD build (5.49MB -> 1.59MB)
 const MERMAID_GZ: &[u8] = include_bytes!("../../../web/vendor/mermaid.min.js.gz");
 
+/// highlight.js, gzipped (119KB -> 40KB). Chosen over syntect after measuring:
+/// syntect would add roughly 1MB to the binary, this adds 40KB and runs in the
+/// WebView we already pay for.
+const HIGHLIGHT_GZ: &[u8] = include_bytes!("../../../web/vendor/highlight.min.js.gz");
+
 pub fn page() -> String {
     HTML.replace("/*{{CSS}}*/", CSS)
         .replace("//{{I18N}}", I18N)
@@ -35,6 +40,20 @@ pub fn mermaid_js() -> Option<&'static str> {
         .get_or_init(|| {
             let mut decoder = flate2::read::GzDecoder::new(MERMAID_GZ);
             let mut out = String::with_capacity(6 * 1024 * 1024);
+            decoder.read_to_string(&mut out).ok().map(|_| out)
+        })
+        .as_deref()
+}
+
+/// Decompress highlight.js, once. Pushed before the first document so the very
+/// first render is already coloured, instead of flashing grey and then repainting.
+pub fn highlight_js() -> Option<&'static str> {
+    static CACHE: OnceLock<Option<String>> = OnceLock::new();
+
+    CACHE
+        .get_or_init(|| {
+            let mut decoder = flate2::read::GzDecoder::new(HIGHLIGHT_GZ);
+            let mut out = String::with_capacity(512 * 1024);
             decoder.read_to_string(&mut out).ok().map(|_| out)
         })
         .as_deref()

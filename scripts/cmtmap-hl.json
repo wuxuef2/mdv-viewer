@@ -1,0 +1,20 @@
+{
+  "CHANGELOG.md": {
+    "### Diff view": "### Code\n\n- Code blocks and diff rows are syntax coloured, with a palette tuned for both the dark and the light theme.\n- The highlighter is a 40KB gzipped vendored bundle (highlight.js) rather than ~1MB of `syntect`; it runs in the WebView that is already there, so the binary grew by 50KB.\n- In diffs, syntax colours and word-level marks coexist: the marks are collected first, the line is coloured, then the marks are re-applied over the result.\n\n### Diff view"
+  },
+  "CHANGELOG.zh-CN.md": {
+    "### 读代码改动": "### 代码\n\n- 代码块和 diff 每一行都有语法着色，深色与浅色两套主题各自调过色板。\n- 着色器用的是 40KB（gzip 后）的 vendor 包（highlight.js），而不是约 1MB 的 `syntect`；它跑在本来就有的 WebView 里，二进制只涨了 50KB。\n- diff 里语法色和词级标记可以共存：先收集标记区间，行着色完之后再把标记套回去。\n\n### 读代码改动"
+  },
+  "README.md": {
+    "- **Word-level marks**: only the words that actually differ are highlighted, not whole lines": "- **Word-level marks**: only the words that actually differ are highlighted, not whole lines\n- **Syntax coloured** for the common languages, in both themes"
+  },
+  "README.zh-CN.md": {
+    "- **词级标记**：只高亮真正变化的词，不是整行": "- **词级标记**：只高亮真正变化的词，不是整行\n- **语法着色**：常用语言都上色，深浅两套主题"
+  },
+  "AGENTS.md": {
+    "cargo test                                                    # 79 unit tests (63 core + 16 app)": "cargo test                                                    # 80 unit tests (64 core + 16 app)"
+  },
+  "AGENTS.zh-CN.md": {
+    "cargo test                                                    # 79 个单元测试（core 63 + app 16）": "cargo test                                                    # 80 个单元测试（core 64 + app 16）"
+  }
+}

@@ -21,6 +21,12 @@ A Markdown report viewer in Rust, built for the "code is no longer hand-written,
 - mermaid flowcharts and sequence diagrams rendered inline, degrading to source on syntax errors.
 - Full GFM (tables, task lists, footnotes, autolinks) plus Chinese typography (no `justify`, no punctuation at line starts).
 
+### Code
+
+- Code blocks and diff rows are syntax coloured, with a palette tuned for both the dark and the light theme.
+- The highlighter is a 40KB gzipped vendored bundle (highlight.js) rather than ~1MB of `syntect`; it runs in the WebView that is already there, so the binary grew by 50KB.
+- In diffs, syntax colours and word-level marks coexist: the marks are collected first, the line is coloured, then the marks are re-applied over the result.
+
 ### Diff view
 
 - `mdv --diff` renders the repository's uncommitted changes (`--staged`, `--path`): dual line numbers, word-level marks, hunks in the outline, click a line number to copy `@path:line`, and live refresh while files change.

@@ -414,6 +414,11 @@ fn main() -> Result<()> {
                 match value.get("cmd").and_then(|c| c.as_str()) {
                     Some("ready") => {
                         push(&webview, &format!("window.mdv.lang({}, {})", js_string(i18n::lang().code()), js_string(i18n::pref().code())));
+                        // Before the first document: a grey-then-colour flash is worse
+                        // than waiting 10ms for the highlighter once.
+                        if let Some(hl) = web::highlight_js() {
+                            push(&webview, hl);
+                        }
                         app.refresh_inbox();
                         push(&webview, &inbox_js(&app));
                         push(&webview, &state_js(&app));

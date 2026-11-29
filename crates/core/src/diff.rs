@@ -375,8 +375,47 @@ fn word_diff(old: &str, new: &str) -> (Spans, Spans) {
     (o, n)
 }
 
-fn has_cjk(text: &str) -> bool {
-    text.chars()
+/// Map a file extension to a highlight.js language name. Unknown extensions
+/// return `""`, which tells the frontend to leave the rows uncoloured rather
+/// than guess.
+fn lang_for(path: &str) -> &'static str {
+    let ext = path
+        .rsplit_once('.')
+        .map(|(_, e)| e.to_ascii_lowercase())
+        .unwrap_or_default();
+
+    match ext.as_str() {
+        "rs" => "rust",
+        "go" => "go",
+        "js" | "mjs" | "cjs" | "jsx" => "javascript",
+        "ts" | "tsx" => "typescript",
+        "py" => "python",
+        "java" => "java",
+        "kt" | "kts" => "kotlin",
+        "c" | "h" => "c",
+        "cc" | "cpp" | "cxx" | "hpp" => "cpp",
+        "cs" => "csharp",
+        "rb" => "ruby",
+        "php" => "php",
+        "swift" => "swift",
+        "sh" | "bash" | "zsh" => "bash",
+        "ps1" => "powershell",
+        "json" => "json",
+        "yml" | "yaml" => "yaml",
+        "toml" | "ini" | "cfg" | "conf" => "ini",
+        "sql" => "sql",
+        "html" | "htm" | "xml" => "xml",
+        "css" => "css",
+        "scss" => "scss",
+        "md" | "markdown" => "markdown",
+        "lua" => "lua",
+        "dart" => "dart",
+        "ex" | "exs" => "elixir",
+        _ => "",
+    }
+}
+
+fn has_cjk(text: &str) -> bool {    text.chars()
         .any(|c| matches!(c, '\u{4e00}'..='\u{9fff}' | '\u{3400}'..='\u{4dbf}'))
 }
 
@@ -527,14 +566,21 @@ fn hunk_html(file: &FileDiff, hunk: &Hunk) -> String {
     let path = esc(file.display_path());
     let mut out = String::with_capacity(256 + hunk.lines.len() * 160);
     out.push_str(&format!(
-        "<div class=\"dhunk\" data-file=\"{}\">{}</div>",
+        "<div class=\"dhunk\" data-file=\"{}\">{}",
         path,
         esc(&hunk.header())
     ));
+    // The enclosing signature belongs on the same line as the range: it is a
+    // label for the hunk, not a row of its own.
     if !hunk.section.is_empty() {
-        out.push_str(&format!("<div class=\"dsec\">{}</div>", esc(&hunk.section)));
+        out.push_str(&format!(" <span class=\"dsec\">{}</span>", esc(&hunk.section)));
     }
-    out.push_str("<table class=\"dtable\">");
+    out.push_str("</div>");
+    // The extension tells the frontend which grammar to highlight the rows with.
+    out.push_str(&format!(
+        "<table class=\"dtable\" data-lang=\"{}\">",
+        esc(lang_for(file.display_path()))
+    ));
 
     // Pair deletions with additions inside each change run so words can be marked.
     let marks = pair_change_runs(&hunk.lines);
@@ -805,6 +851,7 @@ diff --git a/b.go b/b.go
         let p = parse(SAMPLE);
         let (blocks, _) = render(&p, "wt");
         let hunk = &blocks[2].html;
+        assert!(hunk.contains("data-lang=\"go\""), "the grammar comes from the extension");
         assert!(hunk.contains("data-old=\"141\""), "deletion keeps the old number");
         assert!(hunk.contains("data-new=\"141\""), "addition keeps the new number");
         assert!(hunk.contains("dr dr-del"));
@@ -867,8 +914,16 @@ diff --git a/a.go b/a.go
     }
 
     #[test]
-    fn empty_diff_renders_a_placeholder() {
-        let p = parse("");
+    fn extension_maps_to_a_grammar() {
+        assert_eq!(lang_for("a/retry.go"), "go");
+        assert_eq!(lang_for("src/main.rs"), "rust");
+        assert_eq!(lang_for("web/app.js"), "javascript");
+        assert_eq!(lang_for("a.tar.gz"), "", "the last extension wins, and gz is unknown");
+        assert_eq!(lang_for("Makefile"), "");
+    }
+
+    #[test]
+    fn empty_diff_renders_a_placeholder() {        let p = parse("");
         assert!(p.is_empty());
         let (blocks, outline) = render(&p, "working tree");
         assert_eq!(blocks.len(), 1);

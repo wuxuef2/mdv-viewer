@@ -122,6 +122,8 @@
     });
 
     decorateDiff(el);
+    highlightBlocks(el);
+    highlightDiffRows(el);
   }
 
   // Diffs get per-line roles instead of one flat slab of monospace: reading a diff
@@ -150,6 +152,140 @@
       // Prose wants a narrow measure; a diff wants width. Let the diff break out.
       const blk = code.closest(".blk");
       if (blk) blk.classList.add("blk-diff");
+    });
+  }
+
+  /* ==================== syntax highlighting ==================== */
+
+  // highlight.js ships grammars under canonical names; people write aliases.
+  const LANG_ALIAS = {
+    js: "javascript", jsx: "javascript", mjs: "javascript", cjs: "javascript",
+    ts: "typescript", tsx: "typescript",
+    sh: "bash", shell: "bash", zsh: "bash", console: "bash",
+    yml: "yaml",
+    jsonc: "json", json5: "json",
+    htm: "xml", html: "xml", svg: "xml",
+    toml: "ini", cfg: "ini", conf: "ini",
+    md: "markdown",
+    ps: "powershell", pwsh: "powershell",
+    rs: "rust", py: "python", rb: "ruby", "c++": "cpp",
+    // Formats we deliberately leave flat: colouring them adds noise, not reading.
+    text: "", txt: "", plain: "", plaintext: "", output: "", log: "", diff: "", patch: ""
+  };
+
+  function hljsLang(name) {
+    const key = String(name || "").toLowerCase();
+    const mapped = Object.prototype.hasOwnProperty.call(LANG_ALIAS, key) ? LANG_ALIAS[key] : key;
+    if (!mapped || !window.hljs) return "";
+    return window.hljs.getLanguage(mapped) ? mapped : "";
+  }
+
+  // Character ranges of the word-level marks, measured against the cell's text.
+  // Highlighting rewrites the HTML, so the marks are collected first and
+  // re-applied afterwards -- that is how syntax colours and word marks coexist.
+  function markRanges(cell) {
+    const marks = Array.from(cell.querySelectorAll(".dw"));
+    if (!marks.length) return [];
+
+    const order = new Map();
+    const walker = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
+    let offset = 0;
+    let node;
+    while ((node = walker.nextNode())) {
+      order.set(node, offset);
+      offset += node.nodeValue.length;
+    }
+
+    const ranges = [];
+    marks.forEach((m) => {
+      const inner = document.createTreeWalker(m, NodeFilter.SHOW_TEXT);
+      const first = inner.nextNode();
+      if (!first) return;
+      const start = order.get(first);
+      const len = m.textContent.length;
+      if (start === undefined || !len) return;
+      ranges.push([start, start + len]);
+    });
+    return ranges.sort((a, b) => a[0] - b[0]);
+  }
+
+  /** Wrap [start, end) character ranges in .dw, splitting text nodes as needed. */
+  function applyRanges(cell, ranges) {
+    if (!ranges.length) return;
+
+    const texts = [];
+    const walker = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
+    let node;
+    while ((node = walker.nextNode())) texts.push(node);
+
+    let offset = 0;
+    texts.forEach((t) => {
+      const len = t.nodeValue.length;
+      const from = offset;
+      const to = offset + len;
+      offset = to;
+
+      const hits = ranges.filter(([s, e]) => e > from && s < to);
+      if (!hits.length) return;
+
+      const frag = document.createDocumentFragment();
+      let cursor = 0;
+      hits.forEach(([s, e]) => {
+        const start = Math.max(0, s - from);
+        const end = Math.min(len, e - from);
+        if (start > cursor) {
+          frag.appendChild(document.createTextNode(t.nodeValue.slice(cursor, start)));
+        }
+        const span = document.createElement("span");
+        span.className = "dw";
+        span.textContent = t.nodeValue.slice(start, end);
+        frag.appendChild(span);
+        cursor = end;
+      });
+      if (cursor < len) frag.appendChild(document.createTextNode(t.nodeValue.slice(cursor)));
+      t.parentNode.replaceChild(frag, t);
+    });
+  }
+
+  function highlightBlocks(el) {
+    if (!window.hljs) return;
+    el.querySelectorAll("pre > code").forEach((code) => {
+      const name = code.parentElement.dataset.lang || "";
+      // diff/patch lines are tinted by decorateDiff; mermaid has been replaced already
+      if (/^(diff|patch|mermaid)$/i.test(name)) return;
+      const lang = hljsLang(name);
+      if (!lang) return;
+      try {
+        code.innerHTML = window.hljs.highlight(code.textContent, {
+          language: lang,
+          ignoreIllegals: true
+        }).value;
+        code.classList.add("hljs");
+      } catch (e) {
+        // leave it plain rather than half-coloured
+      }
+    });
+  }
+
+  function highlightDiffRows(el) {
+    if (!window.hljs) return;
+    el.querySelectorAll("table.dtable[data-lang]").forEach((table) => {
+      const lang = hljsLang(table.dataset.lang);
+      if (!lang) return;
+      table.querySelectorAll("td.dc:not(.dmark)").forEach((cell) => {
+        const text = cell.textContent;
+        if (!text) return;
+        const ranges = markRanges(cell);
+        try {
+          cell.innerHTML = window.hljs.highlight(text, {
+            language: lang,
+            ignoreIllegals: true
+          }).value;
+          applyRanges(cell, ranges);
+        } catch (e) {
+          // keep the plain text
+        }
+      });
     });
   }
 

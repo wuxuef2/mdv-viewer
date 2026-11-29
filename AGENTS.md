@@ -56,7 +56,7 @@ When you change one side, change the other in the same commit.
 ## Verifying a change
 
 ```powershell
-cargo test                                                    # 79 unit tests (63 core + 16 app)
+cargo test                                                    # 80 unit tests (64 core + 16 app)
 node --check web/app.js                                       # syntax only, no bundle step
 powershell -ExecutionPolicy Bypass -File scripts\live-test.ps1  # streaming acceptance run
 cargo build --release                                         # also proves rc.exe icon generation
