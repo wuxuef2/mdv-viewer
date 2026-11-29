@@ -168,13 +168,20 @@ fn main() -> Result<()> {
 
     // IPC：JS → Rust。转发到事件循环，保证所有文档状态只在 UI 线程被碰。
     let ipc_proxy = event_loop.create_proxy();
-    let webview = WebViewBuilder::new()
+    let webview_builder = WebViewBuilder::new()
         .with_html(web::page())
         .with_devtools(cfg!(debug_assertions))
+        // 关掉 WebView2 的浏览器快捷键（Ctrl+P 打印、F5 刷新…），
+        // 否则它们会被浏览器层吞掉，页面收不到 —— 我们要的是应用而不是浏览器。
         .with_ipc_handler(move |req| {
             let _ = ipc_proxy.send_event(UserEvent::Ipc(req.body().clone()));
-        })
-        .build(&window)?;
+        });
+    #[cfg(target_os = "windows")]
+    let webview_builder = {
+        use wry::WebViewBuilderExtWindows;
+        webview_builder.with_browser_accelerator_keys(false)
+    };
+    let webview = webview_builder.build(&window)?;
 
     // 给已打开的标签各起一个监听
     for tab in &app.tabs {
