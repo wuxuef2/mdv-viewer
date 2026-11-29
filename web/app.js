@@ -273,10 +273,14 @@
     const nodes = outlineEl.children;
     if (!outline.length || nodes.length === 0) return;
 
-    const idx = topVisibleIndex();
+    // 直接用「标题块自身的位置」和内容区可视顶比较，
+    // 而不是先算可见块下标 —— 后者会被面包屑和 content-visibility 干扰。
+    const base = scroller.getBoundingClientRect().top + 14;
     let best = 0;
     for (let i = 0; i < outline.length; i++) {
-      if (outline[i].block <= idx) best = i;
+      const el = els[outline[i].block];
+      if (!el) continue;
+      if (el.getBoundingClientRect().top <= base) best = i;
       else break;
     }
 
@@ -284,7 +288,7 @@
       nodes[i].classList.toggle("active", i === best);
     }
     const act = nodes[best];
-    if (act) act.scrollIntoView({ block: "nearest" });
+    if (act && act.scrollIntoView) act.scrollIntoView({ block: "nearest" });
   }
 
   /* ==================== 渲染 ==================== */
@@ -323,7 +327,8 @@
       jumpEl.hidden = true;
     }
     updateProgress();
-    scheduleOutlineSync();
+    // 位置恢复后布局要一两帧才确定（content-visibility），再同步一次大纲高亮
+    requestAnimationFrame(() => requestAnimationFrame(syncOutlineActive));
   }
 
   function patch(msg) {
@@ -398,6 +403,7 @@
   let quickItems = [];
   let quickSel = 0;
   let quickTimer = 0;
+  let composing = false; // 中文输入法拼音组合期间不要触发筛选
 
   function openQuick() {
     quickEl.hidden = false;
@@ -455,7 +461,15 @@
     items[quickSel].scrollIntoView({ block: "nearest" });
   }
 
+  quickInput.addEventListener("compositionstart", () => { composing = true; });
+  quickInput.addEventListener("compositionend", () => {
+    composing = false;
+    clearTimeout(quickTimer);
+    quickTimer = setTimeout(() => post({ cmd: "quick", query: quickInput.value }), 60);
+  });
+
   quickInput.addEventListener("input", () => {
+    if (composing) return; // 等输入法上屏再筛，否则每敲一个拼音字母都闪一次
     clearTimeout(quickTimer);
     quickTimer = setTimeout(() => {
       post({ cmd: "quick", query: quickInput.value });
@@ -463,6 +477,9 @@
   });
 
   quickInput.addEventListener("keydown", (e) => {
+    // 输入法正在组合时，方向键和回车属于输入法，不能抢
+    if (e.isComposing || composing) return;
+
     if (e.key === "ArrowDown") { moveQuick(1); e.preventDefault(); }
     else if (e.key === "ArrowUp") { moveQuick(-1); e.preventDefault(); }
     else if (e.key === "Enter") {
