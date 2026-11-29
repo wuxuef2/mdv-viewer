@@ -630,6 +630,51 @@ body.diff-mode .prose { max-width: none; }
 
 body.diff-mode .side-head[data-i18n="side.inbox"], body.diff-mode #inbox { display: none; }
 
+/* ---------- plain text (logs, .txt) ---------- */
+/* A log line must stay a line: monospace, no reflow, one row per line. */
+body.plain-mode .prose { max-width: none; }
+body.plain-mode .prose > .blk { margin: 0; }
+
+.pblock { margin: 0 0 2px; }
+.pline {
+  display: flex;
+  gap: 10px;
+  padding: 0 10px;
+  font-family: var(--font-mono);
+  font-size: 12.6px;
+  line-height: 1.55;
+}
+.plno {
+  flex: 0 0 auto;
+  min-width: 3.4em;
+  text-align: right;
+  color: var(--fg-dim);
+  opacity: .45;
+  text-decoration: none;
+  user-select: none;
+  font-variant-numeric: tabular-nums;
+}
+.plno:hover { opacity: 1; color: var(--accent); text-decoration: underline; }
+.ptext { flex: 1 1 auto; min-width: 0; white-space: pre-wrap; word-break: break-word; }
+.pts { color: var(--fg-dim); opacity: .7; margin-right: .8ch; }
+
+.plog-err { background: var(--diff-del-bg); box-shadow: inset 3px 0 0 var(--diff-del-fg); }
+.plog-err .ptext { color: var(--diff-del-fg); }
+.plog-warn { box-shadow: inset 3px 0 0 var(--syn-type); }
+.plog-warn .ptext { color: var(--syn-type); }
+.plog-trace .ptext { color: var(--fg-dim); }
+
+.pnote {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--fg-dim);
+  padding: 8px 12px;
+  border: 1px dashed var(--line);
+  border-radius: 6px;
+  margin: 0 0 12px;
+}
+.pnum { color: var(--fg); }
+
 /* ---------- syntax highlighting (highlight.js token classes) ---------- */
 .hljs { color: var(--fg); background: transparent; }
 .hljs-comment, .hljs-quote { color: var(--syn-comment); font-style: italic; }

@@ -62,7 +62,8 @@
       "diff.status.binary": "二进制",
       "diff.renamedFrom": "来自",
       "diff.oldSide": "（已删除行）",
-      "diff.hint": "点行号可复制引用"
+      "diff.hint": "点行号可复制引用",
+      "plain.truncated": "已省略前面的"
     },
 
     en: {
@@ -118,7 +119,8 @@
       "diff.status.binary": "binary",
       "diff.renamedFrom": "from",
       "diff.oldSide": " (removed line)",
-      "diff.hint": "click a line number to copy a reference"
+      "diff.hint": "click a line number to copy a reference",
+      "plain.truncated": "earlier content skipped - showing the last"
     }
   };
 

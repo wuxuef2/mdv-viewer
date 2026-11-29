@@ -682,6 +682,7 @@
     docPath = msg.path || "";
     // Diff mode has no tabs and no inbox; the sidebar becomes pure hunk outline.
     document.body.classList.toggle("diff-mode", !!msg.diff);
+    document.body.classList.toggle("plain-mode", !!msg.plain);
     activeTab = msg.tabId || activeTab;
     relpathEl.textContent = msg.relPath || docPath;
     relpathEl.title = docPath;
@@ -960,8 +961,15 @@
 
     const blk = nearestBlock(sel.anchorNode);
     const index = blk ? els.indexOf(blk) : -1;
+
+    // In a log the reference that matters is the line the selection starts on:
+    // one block spans 120 lines, so the block range would point at the wrong row.
+    const anchorEl = sel.anchorNode && sel.anchorNode.parentElement;
+    const row = anchorEl ? anchorEl.closest(".pline") : null;
+    const line = row ? Number(row.dataset.n) : undefined;
+
     // Report only which block; Rust resolves the line numbers from current state, so they never go stale
-    post({ cmd: "quote", index, text });
+    post({ cmd: "quote", index, text, line });
   }
 
   /* ==================== keyboard ==================== */

@@ -8,6 +8,7 @@
 
 mod diffview;
 mod i18n;
+mod plainview;
 mod single;
 mod web;
 
@@ -45,7 +46,65 @@ enum UserEvent {
 
 struct Tab {
     id: u64,
-    doc: Doc,
+    content: TabContent,
+}
+
+/// A tab is either a Markdown report or a plain-text file (log, .txt, .jsonl).
+/// Neither renderer knows about the other; the tab only has to answer the
+/// handful of questions the rest of the app asks.
+enum TabContent {
+    Markdown(Doc),
+    Plain(plainview::PlainDoc),
+}
+
+impl Tab {
+    fn path(&self) -> &Path {
+        match &self.content {
+            TabContent::Markdown(d) => &d.path,
+            TabContent::Plain(p) => &p.path,
+        }
+    }
+
+    fn title(&self) -> &str {
+        match &self.content {
+            TabContent::Markdown(d) => &d.title,
+            TabContent::Plain(p) => &p.title,
+        }
+    }
+
+    fn rev(&self) -> u64 {
+        match &self.content {
+            TabContent::Markdown(d) => d.rev,
+            TabContent::Plain(p) => p.rev,
+        }
+    }
+
+    fn tail_draft(&self) -> bool {
+        matches!(&self.content, TabContent::Markdown(d) if d.tail_draft)
+    }
+
+    fn blocks_html(&self) -> Vec<&str> {
+        match &self.content {
+            TabContent::Markdown(d) => d.blocks_html(),
+            TabContent::Plain(p) => p.blocks_html(),
+        }
+    }
+
+    fn outline(&self) -> &[mdv_core::OutlineItem] {
+        match &self.content {
+            TabContent::Markdown(d) => &d.outline,
+            TabContent::Plain(p) => &p.outline,
+        }
+    }
+
+    /// Bring the tab up to date from disk. A patch comes back only when what is
+    /// on screen actually changed.
+    fn reload(&mut self) -> Result<Option<Patch>> {
+        match &mut self.content {
+            TabContent::Markdown(d) => d.reload_from_disk().map_err(anyhow::Error::from),
+            TabContent::Plain(p) => Ok(p.reload()),
+        }
+    }
 }
 
 struct App {
@@ -96,8 +155,8 @@ impl App {
         }
     }
 
-    fn active_doc(&self) -> Option<&Doc> {
-        self.tabs.get(self.active).map(|t| &t.doc)
+    fn active_tab(&self) -> Option<&Tab> {
+        self.tabs.get(self.active)
     }
 
     fn active_id(&self) -> Option<u64> {
@@ -106,23 +165,36 @@ impl App {
 
     /// Open a report, or focus it if already open. Returns whether a tab was created.
     fn open(&mut self, path: PathBuf) -> bool {
-        if let Some(idx) = self.tabs.iter().position(|t| t.doc.path == path) {
+        if let Some(idx) = self.tabs.iter().position(|t| t.path() == path) {
             self.active = idx;
             return false;
         }
-        match Doc::open(&path) {
-            Ok(doc) => {
-                let id = self.next_id;
-                self.next_id += 1;
-                self.tabs.push(Tab { id, doc });
-                self.active = self.tabs.len() - 1;
-                true
+
+        // The extension picks the renderer, once, at open time. Sniffing content
+        // would make the same file render differently depending on its first line.
+        let content = if mdv_core::plain::is_plain_path(&path) {
+            match plainview::PlainDoc::open(&path) {
+                Ok(p) => TabContent::Plain(p),
+                Err(e) => {
+                    eprintln!("cannot open {}: {e}", path.display());
+                    return false;
+                }
             }
-            Err(e) => {
-                eprintln!("cannot open {}: {e}", path.display());
-                false
+        } else {
+            match Doc::open(&path) {
+                Ok(d) => TabContent::Markdown(d),
+                Err(e) => {
+                    eprintln!("cannot open {}: {e}", path.display());
+                    return false;
+                }
             }
-        }
+        };
+
+        let id = self.next_id;
+        self.next_id += 1;
+        self.tabs.push(Tab { id, content });
+        self.active = self.tabs.len() - 1;
+        true
     }
 
     fn index_of_id(&self, id: u64) -> Option<usize> {
@@ -162,7 +234,7 @@ impl App {
     fn tab_id_for_path(&self, path: &Path) -> Option<u64> {
         self.tabs
             .iter()
-            .find(|t| t.doc.path == path)
+            .find(|t| t.path() == path)
             .map(|t| t.id)
     }
 }
@@ -241,7 +313,7 @@ fn main() -> Result<()> {
     }
 
     // Reports opened at startup count as read, otherwise they carry an unread dot themselves
-    let opened: Vec<PathBuf> = app.tabs.iter().map(|t| t.doc.path.clone()).collect();
+    let opened: Vec<PathBuf> = app.tabs.iter().map(|t| t.path().to_path_buf()).collect();
     for p in &opened {
         app.mark_seen(p);
     }
@@ -275,7 +347,7 @@ fn main() -> Result<()> {
 
     // Start a watcher for every tab already open
     for tab in &app.tabs {
-        let path = tab.doc.path.clone();
+        let path = tab.path().to_path_buf();
         let proxy = event_loop.create_proxy();
         let fired = path.clone();
         if let Err(e) = mdv_core::watch::spawn_debounced(&path, move || {
@@ -284,7 +356,7 @@ fn main() -> Result<()> {
             eprintln!("watch failed (reading still works, no auto refresh): {e}");
         }
     }
-    app.watched.extend(app.tabs.iter().map(|t| t.doc.path.clone()));
+    app.watched.extend(app.tabs.iter().map(|t| t.path().to_path_buf()));
 
     // Needed to start watchers for tabs opened later (the closure has no EventLoop, so hold one)
     let changed_proxy = event_loop.create_proxy();
@@ -343,7 +415,7 @@ fn main() -> Result<()> {
                 let Some(idx) = app.index_of_id(id) else { return };
                 let is_active = idx == app.active;
 
-                let patch = match app.tabs[idx].doc.reload_from_disk() {
+                let patch = match app.tabs[idx].reload() {
                     Ok(p) => p,
                     Err(e) => {
                         eprintln!("reload failed {}: {e}", path.display());
@@ -444,7 +516,7 @@ fn main() -> Result<()> {
                     Some("activate") => {
                         if let Some(id) = value.get("id").and_then(|v| v.as_u64()) {
                             app.activate(id);
-                            if let Some(p) = app.active_doc().map(|d| d.path.clone()) {
+                            if let Some(p) = app.active_tab().map(|t| t.path().to_path_buf()) {
                                 app.mark_seen(&p);
                             }
                             app.refresh_inbox();
@@ -475,8 +547,8 @@ fn main() -> Result<()> {
                     }
 
                     Some("reload") => {
-                        if let Some(d) = app.tabs.get_mut(app.active).map(|t| &mut t.doc) {
-                            if let Ok(Some(p)) = d.reload_from_disk() {
+                        if let Some(t) = app.tabs.get_mut(app.active) {
+                            if let Ok(Some(p)) = t.reload() {
                                 debug_patch(&p);
                                 push(&webview, &patch_js(&p));
                             }
@@ -589,16 +661,31 @@ fn main() -> Result<()> {
                             .and_then(|t| t.as_str())
                             .unwrap_or_default();
 
-                        let payload = match (app.active_doc(), idx) {
-                            (Some(d), Some(i)) if i < d.blocks.len() => {
-                                let b = &d.blocks[i];
-                                mdv_core::quote::build(
-                                    &display_path(&d.path),
-                                    b.line_start,
-                                    b.line_end,
-                                    sel,
-                                )
-                            }
+                        // Plain-text tabs send the line the selection starts on,
+                        // because one block spans 120 lines and the block range
+                        // would point at the wrong place.
+                        let line = value
+                            .get("line")
+                            .and_then(|v| v.as_u64())
+                            .map(|v| v as u32);
+
+                        let payload = match (app.active_tab(), idx) {
+                            (Some(t), Some(i)) => match &t.content {
+                                TabContent::Markdown(d) if i < d.blocks.len() => {
+                                    let b = &d.blocks[i];
+                                    mdv_core::quote::build(
+                                        &display_path(&d.path),
+                                        b.line_start,
+                                        b.line_end,
+                                        sel,
+                                    )
+                                }
+                                TabContent::Plain(p) if i < p.blocks.len() => {
+                                    let n = line.unwrap_or(p.blocks[i].line_start);
+                                    mdv_core::quote::build(&display_path(&p.path), n, n, sel)
+                                }
+                                _ => sel.to_string(),
+                            },
                             _ => sel.to_string(),
                         };
 
@@ -635,10 +722,10 @@ fn state_js(app: &App) -> String {
         .map(|t| {
             serde_json::json!({
                 "id": t.id,
-                "title": t.doc.title,
-                "path": display_path(&t.doc.path),
-                "rev": t.doc.rev,
-                "streaming": t.doc.tail_draft,
+                "title": t.title(),
+                "path": display_path(t.path()),
+                "rev": t.rev(),
+                "streaming": t.tail_draft(),
             })
         })
         .collect();
@@ -693,17 +780,16 @@ fn open_js(app: &App) -> String {
     let Some(t) = app.tabs.get(app.active) else {
         return String::from("window.mdv.empty()");
     };
-    let d = &t.doc;
-
     let payload = serde_json::json!({
         "tabId": t.id,
-        "path": display_path(&d.path),
-        "relPath": rel_to(&app.root, &d.path),
-        "title": &d.title,
-        "rev": d.rev,
-        "blocks": d.blocks_html(),
-        "tailDraft": d.tail_draft,
-        "outline": &d.outline,
+        "path": display_path(t.path()),
+        "relPath": rel_to(&app.root, t.path()),
+        "title": t.title(),
+        "rev": t.rev(),
+        "blocks": t.blocks_html(),
+        "tailDraft": t.tail_draft(),
+        "outline": t.outline(),
+        "plain": matches!(t.content, TabContent::Plain(_)),
     });
     format!("window.mdv.open({})", js_of(&payload))
 }
@@ -742,9 +828,9 @@ fn window_title(app: &App) -> String {
             .unwrap_or_default();
         return format!("{} · {} — mdv", i18n::t("diff.title"), repo);
     }
-    match app.active_doc() {
-        Some(d) if d.title.is_empty() => format!("{} — mdv", i18n::t("title.untitled")),
-        Some(d) => format!("{} — mdv", d.title),
+    match app.active_tab() {
+        Some(t) if t.title().is_empty() => format!("{} — mdv", i18n::t("title.untitled")),
+        Some(t) => format!("{} — mdv", t.title()),
         None => String::from("mdv"),
     }
 }

@@ -1,0 +1,12 @@
+2026-02-03T14:22:01.118Z INFO  agent  run start  task=payment-audit  model=deepseek-chat
+2026-02-03T14:22:01.402Z INFO  agent  loaded 42 files from services/payment
+2026-02-03T14:22:02.115Z WARN  retry  attempt 1 failed  err="connection reset"  backoff=50ms
+2026-02-03T14:22:02.221Z WARN  retry  attempt 2 failed  err="connection reset"  backoff=100ms
+2026-02-03T14:22:02.440Z ERROR retry  attempt 3 failed, giving up  err="connection reset"
+  at services/payment/retry.go:148
+  at services/payment/client.go:72
+  at cmd/audit/main.go:31
+2026-02-03T14:22:02.441Z ERROR agent  tool call failed  tool=read_file  path=services/payment/retry.go
+2026-02-03T14:22:03.900Z INFO  agent  retrying with a different plan
+2026-02-03T14:22:06.770Z INFO  agent  wrote reports/payment-audit.md  bytes=4213
+2026-02-03T14:22:06.781Z INFO  agent  run end  duration=5.66s  tokens=12480

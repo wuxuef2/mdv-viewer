@@ -142,10 +142,11 @@ pub fn render(text: &str, skipped_bytes: usize) -> (Vec<Block>, Vec<OutlineItem>
 
     if skipped_bytes > 0 {
         let note = format!(
-            "<div class=\"pnote\" data-i18n-key=\"plain.truncated\">{} MB skipped</div>",
-            format!("{:.1}", skipped_bytes as f64 / (1024.0 * 1024.0))
+            "<div class=\"pnote\"><span data-i18n-key=\"plain.truncated\"></span>\
+             <span class=\"pnum\">{:.1} MB</span></div>",
+            skipped_bytes as f64 / (1024.0 * 1024.0)
         );
-        push_block(&mut blocks, note);
+        push_block(&mut blocks, note, 0, 0);
     }
 
     let lines: Vec<&str> = text.lines().collect();
@@ -196,7 +197,8 @@ pub fn render(text: &str, skipped_bytes: usize) -> (Vec<Block>, Vec<OutlineItem>
             }
         }
 
-        push_block(&mut blocks, html);
+        let last_line = first_line + chunk.len() - 1;
+        push_block(&mut blocks, html, first_line as u32, last_line as u32);
     }
 
     (blocks, outline)
@@ -215,14 +217,14 @@ fn truncate(line: &str, max: usize) -> String {
     format!("{cut}…")
 }
 
-fn push_block(blocks: &mut Vec<Block>, html: String) {
+fn push_block(blocks: &mut Vec<Block>, html: String, line_start: u32, line_end: u32) {
     let hash = xxh3_64(html.as_bytes());
     blocks.push(Block {
         html,
         hash,
         kind: BlockKind::Other,
-        line_start: 0,
-        line_end: 0,
+        line_start,
+        line_end,
         items: None,
     });
 }
