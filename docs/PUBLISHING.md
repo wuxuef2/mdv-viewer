@@ -4,41 +4,65 @@
 
 ## Where things stand
 
-v0.2.0 is the current release.
+v0.2.0 is published.
 
 | Item | Status |
 |---|---|
 | Repository | ✅ <https://github.com/wuxuef2/mdv-viewer> (public) |
 | Code | ✅ pushed — `main` tracks `origin/main` |
 | Tags | ✅ `v0.1.0`, `v0.2.0` pushed |
-| Release artifacts | ✅ built locally: `dist/mdv-v0.2.0-win64.zip` + `.sha256` |
-| Release notes | ✅ `docs/RELEASE-v0.2.0.md` |
-| **GitHub Release (v0.2.0)** | ❌ **not published yet** — needs one of the two routes below |
+| Release artifacts | ✅ local + uploaded: `mdv-v0.2.0-win64.zip` (2,743,394 B) + `.sha256` |
+| Release notes | ✅ `docs/RELEASE-v0.2.0.md` (the release body) |
+| **GitHub Release (v0.2.0)** | ✅ published 2026-11-29 — <https://github.com/wuxuef2/mdv-viewer/releases/tag/v0.2.0> |
 
-The code is fully published; only the Release *object* and its binary asset are missing. Creating a Release and uploading an asset go through the GitHub API, which an SSH key cannot do.
+v0.1.0's Release is still on the releases page. Its binary predates the diff view, syntax highlighting, theme switching, log view, find, link handling and copy button; consider marking it Pre-release or deleting it so nobody downloads the old one by mistake.
 
-v0.1.0's Release is still the one on the releases page, so its binary predates the local diff view, syntax highlighting, theme switching, log view, find, link handling and copy button. Publishing v0.2.0 supersedes it; consider marking v0.1.0 or deleting it if the old binary confuses anyone.
+---
+
+## How v0.2.0 was published (and why not with the script)
+
+`scripts/publish.ps1` built, packaged and pushed correctly, then **stalled at the release step** — ten minutes with no output and no request reaching GitHub. The release was created by hand instead, and that path is scripted now:
+
+```powershell
+python scripts\release-payload.py v0.2.0          # -> %TEMP%\mdv-release-v0.2.0.json
+
+# create the release (HTTP 201 returns the upload_url with the release id)
+curl.exe -sS -X POST `
+  -H "Authorization: Bearer $env:GITHUB_TOKEN" `
+  -H "Accept: application/vnd.github+json" `
+  -H "Content-Type: application/json; charset=utf-8" `
+  --data-binary "@$env:TEMP\mdv-release-v0.2.0.json" `
+  https://api.github.com/repos/wuxuef2/mdv-viewer/releases
+
+# upload each asset to <upload_url>?name=<file name>
+curl.exe -sS -X POST -H "Authorization: Bearer $env:GITHUB_TOKEN" `
+  -H "Content-Type: application/octet-stream" `
+  --data-binary "@dist\mdv-v0.2.0-win64.zip" `
+  "https://uploads.github.com/repos/wuxuef2/mdv-viewer/releases/<id>/assets?name=mdv-v0.2.0-win64.zip"
+```
+
+Do not build the payload with `ConvertTo-Json` in PowerShell: it mangled this release's body twice (the notes were read as ANSI, so the Chinese became mojibake, and the body ended up wrapped in `{"value": ...}`, which GitHub rejects with HTTP 422). That is the whole reason `scripts/release-payload.py` exists.
 
 ---
 
 ## Route A: two clicks (no token)
 
-1. Open <https://github.com/wuxuef2/mdv-viewer/releases/new?tag=v0.2.0>
-2. Title: `mdv v0.2.0`
-3. Body: paste the contents of [`docs/RELEASE-v0.2.0.md`](RELEASE-v0.2.0.md)
+1. Open <https://github.com/wuxuef2/mdv-viewer/releases/new?tag=v0.2.1>
+2. Title: `mdv v0.2.1`
+3. Body: paste the contents of [`docs/RELEASE-v0.2.1.md`](RELEASE-v0.2.1.md)
 4. Attach these two files from `dist\`:
-   - `mdv-v0.2.0-win64.zip`
-   - `mdv-v0.2.0-win64.zip.sha256`
+   - `mdv-v0.2.1-win64.zip`
+   - `mdv-v0.2.1-win64.zip.sha256`
 5. Publish
 
 ## Route B: let the script do it
 
 ```powershell
 $env:GITHUB_TOKEN = "ghp_xxxxxxxx"     # classic, with the repo scope
-powershell -ExecutionPolicy Bypass -File scripts\publish.ps1 -SkipRepoCreate -SkipPush -Version v0.2.0
+powershell -ExecutionPolicy Bypass -File scripts\publish.ps1 -SkipRepoCreate -SkipPush -Version v0.2.1
 ```
 
-It packages, creates the Release and uploads the zip plus its checksum. Without a token it still packages everything and prints the manual steps.
+It packages, creates the Release and uploads the zip plus its checksum. Without a token it still packages everything and prints the manual steps. If its release step stalls again, fall back to the two `curl.exe` calls above — they are known to work on this machine.
 
 ---
 

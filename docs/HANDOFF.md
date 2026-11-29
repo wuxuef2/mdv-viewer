@@ -2,7 +2,7 @@
 
 > **这不是对外文档。** 它是给"下一轮会话"或未来自己的接力说明，所以中文单语，
 > 不按 README 那套中英成对的规则维护。
-> 最后更新：v0.2.0 发布准备完成时，59 个提交。
+> 最后更新：v0.2.0 发布完成后，61 个提交。
 
 ---
 
@@ -11,8 +11,8 @@
 `mdv` 是一个 Rust + WebView2 的**轻量阅读器，用来读 agent 产出的东西**：Markdown 报告、
 代码改动（diff）、日志和纯文本。定位是"vscode 太重"，所以拒绝编辑器和日志平台那类功能。
 
-现在是 **v0.2.0**：代码和 tag 都已就绪，**只差 GitHub Release 这个对象**（需要 token，
-见 `docs/PUBLISHING.md`）。
+**v0.2.0 已经发布**（tag、GitHub Release、zip + sha256 全在）。
+下一个大迭代是**分屏**，用户明确说它要单独一个版本。
 
 ---
 
@@ -22,16 +22,12 @@
 仓库      git@github.com:wuxuef2/mdv-viewer.git   (public, MIT)
 HEAD      `git log -1`：v0.2.0 的 tag 指向的那个提交
 提交数    61
-标签      v0.1.0 -> 79a534d   v0.2.0 -> 本轮发布提交
+标签      v0.1.0 -> 79a534d   v0.2.0 -> 已推送
 测试      109 通过（core 83 + app 26）
-release   v0.2.0 工件本地已生成 dist/mdv-v0.2.0-win64.zip（GitHub Release 待发布）
+release   v0.2.0 已发布 https://github.com/wuxuef2/mdv-viewer/releases/tag/v0.2.0
+          资产 mdv-v0.2.0-win64.zip (2,743,394 B, sha256 3311506918B2D872…)
 工作区    干净
 ```
-
-⚠️ **v0.2.0 的 GitHub Release 还没建**：`git tag v0.2.0` 已推、`dist/` 里的 zip 和
-sha256 已生成、`docs/RELEASE-v0.2.0.md` 已写好。缺的只是"建 Release + 传附件"这两步，
-它们必须走 GitHub API（SSH key 做不到）。两条路：
-`docs/PUBLISHING.md` 的路线 A（网页点两下）或路线 B（`GITHUB_TOKEN` + 脚本）。
 
 规模：core 2960 行 / app 2131 行 / 前端 2373 行 / vendor 1.63 MB，release exe 3.75 MB。
 
@@ -214,8 +210,9 @@ cargo build --release             # 同时验证 rc.exe 图标生成
 ## 建议的下一轮起点
 
 1. **先 `cargo test` + `git log -3` 核对状态**（上面"现在的状态"那一段）
-2. **把 v0.2.0 的 GitHub Release 补上**（只差建 Release + 传附件，见 `docs/PUBLISHING.md`；
-   需要用户给一个 `repo` 权限的 PAT，或让用户点两下）
-3. 然后做**分屏**——用户已经明确说这是"一个大迭代、单独一个版本"，
-   按"diff 进窗格 → per-pane 状态 → 布局与焦点"三步走（见上面"前置障碍"）
-4. 分屏之后的高性价比小口子：打开文件对话框、KaTeX、`@file:line` 可点击、跨文件搜索、导出 PDF
+2. **做分屏**——用户已经明确说这是"一个大迭代、单独一个版本"（下一个版本号是 v0.3.0），
+   按"diff 进窗格 → per-pane 状态 → 布局与焦点"三步走（见上面"前置障碍"），
+   建议每一步一个提交
+3. 分屏之后的高性价比小口子：打开文件对话框、KaTeX、`@file:line` 可点击、跨文件搜索、导出 PDF
+4. 发下一版时注意：`scripts/publish.ps1` 的**发布那一步在本机会卡住**（构建/打包/推送正常），
+   发布用 `scripts/release-payload.py` + 两条 `curl`（`docs/PUBLISHING.md` 有完整命令）

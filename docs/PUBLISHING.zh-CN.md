@@ -4,41 +4,65 @@
 
 ## 现在到哪一步了
 
-当前版本是 v0.2.0。
+v0.2.0 已发布。
 
 | 项 | 状态 |
 |---|---|
 | 仓库 | ✅ <https://github.com/wuxuef2/mdv-viewer>（公开） |
 | 代码 | ✅ 已推送，`main` 跟踪 `origin/main` |
 | Tag | ✅ `v0.1.0`、`v0.2.0` 已推送 |
-| 发布工件 | ✅ 本地已生成：`dist/mdv-v0.2.0-win64.zip` + `.sha256` |
-| 发布说明 | ✅ `docs/RELEASE-v0.2.0.zh-CN.md` |
-| **GitHub Release（v0.2.0）** | ❌ **还没发布** —— 需要走下面两条路之一 |
+| 发布工件 | ✅ 本地 + 已上传：`mdv-v0.2.0-win64.zip`（2,743,394 B）+ `.sha256` |
+| 发布说明 | ✅ `docs/RELEASE-v0.2.0.md`（就是 Release 正文） |
+| **GitHub Release（v0.2.0）** | ✅ 2026-11-29 已发布 —— <https://github.com/wuxuef2/mdv-viewer/releases/tag/v0.2.0> |
 
-代码已经全部发布，只差 Release 这个对象本身和它的二进制附件。建 Release、传附件都走 GitHub API，SSH key 做不到。
+发布页上还留着 v0.1.0 的 Release，那个二进制**没有** diff 视图、语法高亮、主题切换、日志视图、查找、链接处理和复制按钮；建议把它标成 Pre-release 或删掉，免得有人下错。
 
-发布页上现在还是 v0.1.0 的 Release，那个二进制**没有** diff 视图、语法高亮、主题切换、日志视图、查找、链接处理和复制按钮。发 v0.2.0 就把它盖过去了；如果担心老二进制误导人，可以把 v0.1.0 标记成 Pre-release 或删掉。
+---
+
+## v0.2.0 是怎么发的（以及为什么没用脚本）
+
+`scripts/publish.ps1` 的构建、打包、推送都正常，**卡在发布那一步**：十分钟没有任何输出，也没有请求到达 GitHub。最后是手工发的，并且把那条路做成了脚本：
+
+```powershell
+python scripts\release-payload.py v0.2.0          # -> %TEMP%\mdv-release-v0.2.0.json
+
+# 建 Release（HTTP 201 返回带 id 的 upload_url）
+curl.exe -sS -X POST `
+  -H "Authorization: Bearer $env:GITHUB_TOKEN" `
+  -H "Accept: application/vnd.github+json" `
+  -H "Content-Type: application/json; charset=utf-8" `
+  --data-binary "@$env:TEMP\mdv-release-v0.2.0.json" `
+  https://api.github.com/repos/wuxuef2/mdv-viewer/releases
+
+# 逐个上传附件到 <upload_url>?name=<文件名>
+curl.exe -sS -X POST -H "Authorization: Bearer $env:GITHUB_TOKEN" `
+  -H "Content-Type: application/octet-stream" `
+  --data-binary "@dist\mdv-v0.2.0-win64.zip" `
+  "https://uploads.github.com/repos/wuxuef2/mdv-viewer/releases/<id>/assets?name=mdv-v0.2.0-win64.zip"
+```
+
+**别用 PowerShell 的 `ConvertTo-Json` 拼这个请求体**：本次发布被它坑了两次——`Get-Content` 把 UTF-8 说明当 ANSI 读（中文变乱码），`ConvertTo-Json` 又把正文包成 `{"value": ...}`，GitHub 直接 422。`scripts/release-payload.py` 存在的唯一理由就是这个。
 
 ---
 
 ## 路线 A：点两下（不需要 token）
 
-1. 打开 <https://github.com/wuxuef2/mdv-viewer/releases/new?tag=v0.2.0>
-2. 标题：`mdv v0.2.0`
-3. 正文：粘贴 [`docs/RELEASE-v0.2.0.zh-CN.md`](RELEASE-v0.2.0.zh-CN.md) 的内容（想要英文正文就粘 `RELEASE-v0.2.0.md`）
+1. 打开 <https://github.com/wuxuef2/mdv-viewer/releases/new?tag=v0.2.1>
+2. 标题：`mdv v0.2.1`
+3. 正文：粘贴 [`docs/RELEASE-v0.2.1.zh-CN.md`](RELEASE-v0.2.1.zh-CN.md) 的内容（想要英文正文就粘 `RELEASE-v0.2.1.md`）
 4. 附件：从 `dist\` 拖入
-   - `mdv-v0.2.0-win64.zip`
-   - `mdv-v0.2.0-win64.zip.sha256`
+   - `mdv-v0.2.1-win64.zip`
+   - `mdv-v0.2.1-win64.zip.sha256`
 5. 发布
 
 ## 路线 B：交给脚本
 
 ```powershell
 $env:GITHUB_TOKEN = "ghp_xxxxxxxx"     # classic，勾 repo
-powershell -ExecutionPolicy Bypass -File scripts\publish.ps1 -SkipRepoCreate -SkipPush -Version v0.2.0
+powershell -ExecutionPolicy Bypass -File scripts\publish.ps1 -SkipRepoCreate -SkipPush -Version v0.2.1
 ```
 
-它会打包、建 Release、上传 zip 和校验文件。没有 token 时也会把打包做完并打印手动步骤。
+它会打包、建 Release、上传 zip 和校验文件。没有 token 时也会把打包做完并打印手动步骤。**如果发布那一步又卡住**，就用上面那两条 `curl.exe`——它们在本机验证过。
 
 ---
 
