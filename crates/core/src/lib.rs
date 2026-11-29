@@ -8,6 +8,7 @@ pub mod diff;
 pub mod doc;
 pub mod inbox;
 pub mod patch;
+pub mod plain;
 pub mod quote;
 pub mod watch;
 
