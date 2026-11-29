@@ -4,7 +4,7 @@
 
 不再开 VS Code，但每天要读几十份 agent 产出的 Markdown —— mdv 就是那台阅读终端。
 
-![多标签 + 大纲导航](.shots/B1-tabs.png)
+![多标签 + 大纲导航](docs/screenshot-tabs.png)
 
 ## 它解决什么
 
@@ -16,6 +16,19 @@
 | 一份报告几千行找不到位置 | 左侧**大纲**随滚动高亮，点击跳转 |
 | 几份报告来回对照 | **多标签**，各自记住阅读位置 |
 | 读完要回话，却要手打上下文 | 选中按 `y` → `@路径:行号` + 引用块进剪贴板 |
+
+## 实测（2026-02，Windows 11 / Rust 1.100 / WebView2 158）
+
+| 指标 | 数值 |
+|---|---|
+| 冷启动（进程启动 → 窗口出现） | **306 ms** |
+| 二进制体积（release，LTO + strip） | **1.32 MB** |
+| 常驻私有内存 | **233 MB**（mdv 主体 37 + WebView2 子进程 196） |
+| 前端构建链 | 无（没有 npm / node_modules / bundler） |
+
+**关于「轻」，把话说准**：比 VS Code 轻的是启动（秒 → 毫秒）、磁盘（400MB → 1.3MB）、心智负担（IDE → 一台阅读器）。
+
+内存只轻 2–4 倍，不是数量级 —— 因为渲染交给了 Chromium（换来 mermaid、公式、中文排版都白送）。如果哪天内存是第一优先级，唯一有效的办法是换纯原生绘制（egui，30–70MB），代价是这些渲染能力全部重做。详见 `DESIGN.md` §4.3 与 §11.10。
 
 ## 构建与运行
 
@@ -56,7 +69,7 @@ mdv                                # 打开当前目录里最新的 .md
 ## 结构
 
 ```
-crates/core/     纯逻辑，无 UI 依赖，45 个单元测试
+crates/core/     纯逻辑，无 UI 依赖，37 个单元测试
   block.rs       Markdown → 顶层块（每块独立 HTML + 行号 + 大纲）
   patch.rs       块级 diff → 游标式指令 (keep/del/ins)
   doc.rs         文件重读 → 变更检测 → 产出 Patch
@@ -90,6 +103,6 @@ $env:MDV_DEBUG = "1"   # 每次增量更新打印 rev / total / ops
 ## 验收
 
 ```powershell
-cargo test                                                  # 45 个单元测试
+cargo test                                                  # 40 个单元测试（core 37 + app 3）
 powershell -ExecutionPolicy Bypass -File scripts\live-test.ps1   # 真实流式渲染验收
 ```
