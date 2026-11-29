@@ -13,3 +13,6 @@
 
 # 单实例测试产物
 /crates/app/mdv-test-port.txt
+
+# 单实例端口文件的兜底位置（临时目录写不进去时会落到这里）
+/.mdv-port
