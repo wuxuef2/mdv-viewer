@@ -4,20 +4,22 @@
 
 ## Where things stand
 
-v0.3.0 is packaged and its tag is pushed. The GitHub Release object is the one
-step that needs a token, and it is being created with the payload-plus-`curl.exe`
-path below -- the same path v0.2.0 used.
+**v0.3.0 is published.**
 
 | Item | Status |
 |---|---|
 | Repository | ✅ <https://github.com/wuxuef2/mdv-viewer> (public) |
 | Code | ✅ pushed — `main` tracks `origin/main` |
 | Tags | ✅ `v0.1.0`, `v0.2.0`, `v0.3.0` pushed |
-| Release artifacts | ✅ local: `mdv-v0.3.0-win64.zip` (2,753,038 B) + `.sha256` (`F0192214…`) |
+| Release artifacts | ✅ local + uploaded: `mdv-v0.3.0-win64.zip` (2,753,038 B) + `.sha256` |
 | Release notes | ✅ `docs/RELEASE-v0.3.0.md` (the release body) |
-| **GitHub Release (v0.3.0)** | ⏳ pending the API call; the tag is already on GitHub |
+| **GitHub Release (v0.3.0)** | ✅ published 2026-11-30 — <https://github.com/wuxuef2/mdv-viewer/releases/tag/v0.3.0> |
 
-v0.2.0 and v0.1.0 are on the releases page. v0.1.0's binary predates the diff
+The zip downloaded back from GitHub is byte-identical to the one in `dist\`
+(sha256 `F0192214C03CDA07949848A0FFD8915019B944806F79C9349A2CA24EAE36C4E9`), so the
+upload did not re-encode anything.
+
+v0.2.0 and v0.1.0 are still on the releases page. v0.1.0's binary predates the diff
 view, syntax highlighting, theme switching, log view, find, link handling, copy
 button and source-file reading; consider marking it Pre-release or deleting it so
 nobody downloads the old one by mistake.
@@ -45,6 +47,8 @@ curl.exe -sS -X POST -H "Authorization: Bearer $env:GITHUB_TOKEN" `
   --data-binary "@dist\mdv-v0.3.0-win64.zip" `
   "https://uploads.github.com/repos/wuxuef2/mdv-viewer/releases/<id>/assets?name=mdv-v0.3.0-win64.zip"
 ```
+
+That is how v0.3.0 went out: release created, both assets uploaded, under a minute.
 
 Do not build the payload with `ConvertTo-Json` in PowerShell: it mangled the v0.2.0 body twice (the notes were read as ANSI, so the Chinese became mojibake, and the body ended up wrapped in `{"value": ...}`, which GitHub rejects with HTTP 422). That is the whole reason `scripts/release-payload.py` exists.
 

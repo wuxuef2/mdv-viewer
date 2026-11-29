@@ -4,17 +4,19 @@
 
 ## 现在到哪一步了
 
-v0.3.0 已打包、tag 已推送。唯一还需要 token 的一步是建 GitHub Release 这个对象，
-正在用下面那条「payload + `curl.exe`」的路子建 —— v0.2.0 当年就是这条路。
+**v0.3.0 已发布。**
 
 | 项 | 状态 |
 |---|---|
 | 仓库 | ✅ <https://github.com/wuxuef2/mdv-viewer>（公开） |
 | 代码 | ✅ 已推送，`main` 跟踪 `origin/main` |
 | Tag | ✅ `v0.1.0`、`v0.2.0`、`v0.3.0` 已推送 |
-| 发布工件 | ✅ 本地：`mdv-v0.3.0-win64.zip`（2,753,038 B）+ `.sha256`（`F0192214…`） |
+| 发布工件 | ✅ 本地 + 已上传：`mdv-v0.3.0-win64.zip`（2,753,038 B）+ `.sha256` |
 | 发布说明 | ✅ `docs/RELEASE-v0.3.0.md`（就是 Release 正文） |
-| **GitHub Release（v0.3.0）** | ⏳ 等 API 调用；tag 已经在 GitHub 上 |
+| **GitHub Release（v0.3.0）** | ✅ 2026-11-30 已发布 —— <https://github.com/wuxuef2/mdv-viewer/releases/tag/v0.3.0> |
+
+从 GitHub 回下载的 zip 与 `dist\` 里的逐字节相同
+（sha256 `F0192214C03CDA07949848A0FFD8915019B944806F79C9349A2CA24EAE36C4E9`），上传没有二次编码。
 
 发布页上还有 v0.2.0 和 v0.1.0。v0.1.0 的二进制**没有** diff 视图、语法高亮、主题切换、
 日志视图、查找、链接处理、复制按钮和源码阅读；建议把它标成 Pre-release 或删掉，免得有人下错。
@@ -42,6 +44,8 @@ curl.exe -sS -X POST -H "Authorization: Bearer $env:GITHUB_TOKEN" `
   --data-binary "@dist\mdv-v0.3.0-win64.zip" `
   "https://uploads.github.com/repos/wuxuef2/mdv-viewer/releases/<id>/assets?name=mdv-v0.3.0-win64.zip"
 ```
+
+v0.3.0 就是这么发的：建 Release、传两个附件，一分钟内完成。
 
 **别用 PowerShell 的 `ConvertTo-Json` 拼这个请求体**：v0.2.0 被它坑了两次——`Get-Content` 把 UTF-8 说明当 ANSI 读（中文变乱码），`ConvertTo-Json` 又把正文包成 `{"value": ...}`，GitHub 直接 422。`scripts/release-payload.py` 存在的唯一理由就是这个。
 

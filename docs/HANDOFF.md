@@ -2,7 +2,7 @@
 
 > **这不是对外文档。** 它是给"下一轮会话"或未来自己的接力说明，所以中文单语，
 > 不按 README 那套中英成对的规则维护。
-> 最后更新：v0.3.0 发布准备完成时。
+> 最后更新：v0.3.0 发布完成。
 
 ---
 
@@ -11,8 +11,8 @@
 `mdv` 是一个 Rust + WebView2 的**轻量阅读器，用来读 agent 产出的东西**：Markdown 报告、
 代码改动（diff）、日志和纯文本、以及源码文件。定位是"vscode 太重"，所以拒绝编辑器和日志平台那类功能。
 
-现在是 **v0.3.0**：代码和 tag 都已就绪，**只差 GitHub Release 这个对象**（需要 token，
-见 `docs/PUBLISHING.md`）。这一版包含「源码阅读」和「diff 变成标签」两件事。
+**v0.3.0 已经发布**（tag、GitHub Release、zip + sha256 全在）。这一版包含「源码阅读」
+和「diff 变成标签」两件事。
 下一个大迭代是**分屏**：用户已批准，要单独发一版（v0.4.0），施工图在下面「分屏（v0.4.0）」一节。
 
 ---
@@ -21,19 +21,15 @@
 
 ```
 仓库      git@github.com:wuxuef2/mdv-viewer.git   (public, MIT)
-HEAD      `git log -1`：v0.3.0 的 tag 指向的那个提交
+HEAD      main = v0.3.0 的 tag + 1 个文档提交（发布记录，无代码差异），`git log -1` 看具体
 提交数    以 `git rev-list --count HEAD` 为准（v0.3.0 发布时是 68；别在文档里写死，写完就过时）
-标签      v0.1.0 -> 79a534d   v0.2.0 -> 056c663   v0.3.0 -> 本轮发布提交（都已推送）
+标签      v0.1.0 -> 79a534d   v0.2.0 -> 056c663   v0.3.0 -> 7570301（都已推送）
 测试      121 通过（core 91 + app 30），`cargo test` 干净
-release   v0.3.0 工件本地已生成 dist/mdv-v0.3.0-win64.zip
-         （2,753,038 B，sha256 F0192214C03CDA07949848A0FFD8915019B944806F79C9349A2CA24EAE36C4E9）
-          GitHub Release 待发布（这一步本轮用 token 补上）
+release   v0.3.0 已发布 https://github.com/wuxuef2/mdv-viewer/releases/tag/v0.3.0
+          资产 mdv-v0.3.0-win64.zip (2,753,038 B, sha256 F0192214C03CDA07…)
+          + 同名 .sha256；回下载的 zip 与 dist/ 逐字节相同，release 页匿名可访问
 工作区    干净
 ```
-
-⚠️ **v0.3.0 的 GitHub Release**：`git tag v0.3.0` 已推、`dist/` 里的 zip 和 sha256 已生成、
-`docs/RELEASE-v0.3.0.md` 已写好。缺的只是"建 Release + 传附件"，用
-`scripts/release-payload.py` + 两条 `curl.exe`（`docs/PUBLISHING.md` 有完整命令）。
 
 规模：core 3685 行 / app 2635 行 / 前端 2771 行 / vendor 1.63 MB，release exe 3.76 MB
 （冷启动中位数仍是 217ms，5 次实测；二进制比 v0.2.0 的 3.75MB 多了约 14KB）。
@@ -300,6 +296,9 @@ cargo build --release             # 同时验证 rc.exe 图标生成
 - **验证滚动不用抢键盘**：`SetForegroundWindow` 经常失败，`SendKeys` 会发给别的窗口；
   把鼠标移到窗口内容区，发 `mouse_event(MOUSEEVENTF_WHEEL)` 就能让页面滚动，可靠得多。
   截图仍按老规矩 `PrintWindow(hwnd, hdc, 2)` 抓两次。
+- **PowerShell 字符串里 `$var?` 会被当成变量名**：`"$upload?name=$name"` 展开成 `=name`，
+  curl 于是报 `URL rejected: Bad hostname`（上传 v0.3.0 附件时踩的）。写查询串用
+  `"${upload}?name=$name"`，或者直接字符串拼接。
 
 ---
 
