@@ -57,12 +57,13 @@ struct Tab {
     content: TabContent,
 }
 
-/// A tab is either a Markdown report or a plain-text file (log, .txt, .jsonl).
-/// Neither renderer knows about the other; the tab only has to answer the
-/// handful of questions the rest of the app asks.
+/// A tab is a Markdown report, a plain-text file (log, .txt, .jsonl), or a
+/// repository's uncommitted changes. No renderer knows about the others; the tab
+/// only has to answer the handful of questions the rest of the app asks.
 enum TabContent {
     Markdown(Doc),
     Plain(plainview::PlainDoc),
+    Diff(diffview::DiffView),
 }
 
 impl Tab {
@@ -70,6 +71,7 @@ impl Tab {
         match &self.content {
             TabContent::Markdown(d) => &d.path,
             TabContent::Plain(p) => &p.path,
+            TabContent::Diff(d) => &d.repo,
         }
     }
 
@@ -77,6 +79,7 @@ impl Tab {
         match &self.content {
             TabContent::Markdown(d) => &d.title,
             TabContent::Plain(p) => &p.title,
+            TabContent::Diff(d) => &d.title,
         }
     }
 
@@ -84,6 +87,7 @@ impl Tab {
         match &self.content {
             TabContent::Markdown(d) => d.rev,
             TabContent::Plain(p) => p.rev,
+            TabContent::Diff(d) => d.rev,
         }
     }
 
@@ -95,6 +99,7 @@ impl Tab {
         match &self.content {
             TabContent::Markdown(d) => d.blocks_html(),
             TabContent::Plain(p) => p.blocks_html(),
+            TabContent::Diff(d) => d.blocks_html(),
         }
     }
 
@@ -102,7 +107,12 @@ impl Tab {
         match &self.content {
             TabContent::Markdown(d) => &d.outline,
             TabContent::Plain(p) => &p.outline,
+            TabContent::Diff(d) => &d.outline,
         }
+    }
+
+    fn is_diff(&self) -> bool {
+        matches!(&self.content, TabContent::Diff(_))
     }
 
     /// Bring the tab up to date from disk. A patch comes back only when what is
@@ -111,6 +121,7 @@ impl Tab {
         match &mut self.content {
             TabContent::Markdown(d) => d.reload_from_disk().map_err(anyhow::Error::from),
             TabContent::Plain(p) => Ok(p.reload()),
+            TabContent::Diff(d) => Ok(d.refresh()),
         }
     }
 }
@@ -131,9 +142,6 @@ struct App {
     entries: Vec<mdv_core::Entry>,
     /// Reports closed in this session, oldest first; Ctrl+Shift+T pops the newest
     closed: Vec<PathBuf>,
-    /// Set in `--diff` mode. When present the window shows the repository diff
-    /// instead of report tabs; the two views never mix.
-    diff: Option<diffview::DiffView>,
 }
 
 impl App {
@@ -148,7 +156,6 @@ impl App {
             seen: HashMap::new(),
             entries: Vec::new(),
             closed: Vec::new(),
-            diff: None,
         }
     }
 
@@ -180,7 +187,6 @@ impl App {
             self.active = idx;
             return false;
         }
-
         // The extension picks the renderer, once, at open time. Sniffing content
         // would make the same file render differently depending on its first line.
         let content = if mdv_core::plain::is_plain_path(&path) {
@@ -208,14 +214,33 @@ impl App {
         true
     }
 
+    /// Add a repository view as a tab.
+    ///
+    /// Deliberately not `open`: that dedupes by path and picks a renderer by
+    /// extension, neither of which applies here, and two views of the same
+    /// repository (`--staged` and not) are legitimate tabs to have side by side.
+    fn open_diff(&mut self, view: diffview::DiffView) {
+        let id = self.next_id;
+        self.next_id += 1;
+        self.tabs.push(Tab {
+            id,
+            content: TabContent::Diff(view),
+        });
+        self.active = self.tabs.len() - 1;
+    }
+
     fn index_of_id(&self, id: u64) -> Option<usize> {
         self.tabs.iter().position(|t| t.id == id)
     }
 
     fn close(&mut self, id: u64) {
         if let Some(idx) = self.index_of_id(id) {
-            let path = self.tabs[idx].path().to_path_buf();
-            push_closed(&mut self.closed, path);
+            // A repository view has no file to reopen: it is a question about the
+            // repository, not a document, so it stays out of the closed stack.
+            if !self.tabs[idx].is_diff() {
+                let path = self.tabs[idx].path().to_path_buf();
+                push_closed(&mut self.closed, path);
+            }
             self.tabs.remove(idx);
             if self.active >= self.tabs.len() {
                 self.active = self.tabs.len().saturating_sub(1);
@@ -328,8 +353,10 @@ fn main() -> Result<()> {
 
     let mut app = App::new(root, catalog);
 
-    // Diff mode: read the repository's uncommitted changes. The working directory
-    // decides which repository, so `mdv --diff` works from anywhere inside one.
+    // A repository view is a tab like any other: it can sit next to the report that
+    // talks about the change, which is the whole point of the split view later.
+    // The working directory decides which repository, so `mdv --diff` works from
+    // anywhere inside one.
     if cli.diff {
         let label = if cli.staged {
             i18n::t("diff.staged").to_string()
@@ -337,26 +364,29 @@ fn main() -> Result<()> {
             i18n::t("diff.workingTree").to_string()
         };
         let view = diffview::DiffView::load(Path::new("."), cli.staged, cli.path.clone(), label)?;
-        app.diff = Some(view);
+        app.open_diff(view);
     }
 
-    // Diff mode shows one repository view and never opens report tabs.
-
-    // Open one tab per file argument; with no arguments, open the newest report here
-    if app.diff.is_some() {
-        // nothing to open
-    } else if arg_files.is_empty() {
-        if let Some(p) = resolve_target(&args) {
-            app.open(p);
-        }
-    } else {
+    // One tab per file argument. With no arguments, open the newest report here --
+    // but not when `--diff` asked for a repository view and nothing else, where
+    // "the newest report" would be a second, unrequested tab.
+    if !arg_files.is_empty() {
         for f in arg_files {
             app.open(f);
+        }
+    } else if !cli.diff {
+        if let Some(p) = resolve_target(&args) {
+            app.open(p);
         }
     }
 
     // Reports opened at startup count as read, otherwise they carry an unread dot themselves
-    let opened: Vec<PathBuf> = app.tabs.iter().map(|t| t.path().to_path_buf()).collect();
+    let opened: Vec<PathBuf> = app
+        .tabs
+        .iter()
+        .filter(|t| !t.is_diff())
+        .map(|t| t.path().to_path_buf())
+        .collect();
     for p in &opened {
         app.mark_seen(p);
     }
@@ -415,8 +445,14 @@ fn main() -> Result<()> {
     };
     let webview = webview_builder.build(&window)?;
 
-    // Start a watcher for every tab already open
+    // Start a per-file watcher for every report already open. A repository view has
+    // no file of its own: it watches the whole tree, below.
+    let mut diff_repos: Vec<PathBuf> = Vec::new();
     for tab in &app.tabs {
+        if let TabContent::Diff(d) = &tab.content {
+            diff_repos.push(d.repo.clone());
+            continue;
+        }
         let path = tab.path().to_path_buf();
         let proxy = event_loop.create_proxy();
         let fired = path.clone();
@@ -426,22 +462,20 @@ fn main() -> Result<()> {
             eprintln!("watch failed (reading still works, no auto refresh): {e}");
         }
     }
-    app.watched.extend(app.tabs.iter().map(|t| t.path().to_path_buf()));
+    app.watched.extend(
+        app.tabs
+            .iter()
+            .filter(|t| !t.is_diff())
+            .map(|t| t.path().to_path_buf()),
+    );
 
     // Needed to start watchers for tabs opened later (the closure has no EventLoop, so hold one)
     let changed_proxy = event_loop.create_proxy();
 
-    // In diff mode the interesting tree is the repository, and every extension
-    // matters: a `.go` change is exactly what we want to notice.
-    if app.diff.is_some() {
-        let watch_root = app.diff.as_ref().map(|d| d.repo.clone()).unwrap_or_default();
-        let proxy = event_loop.create_proxy();
-        if let Err(e) = mdv_core::watch::spawn_debounced_recursive_all(&watch_root, move || {
-            let _ = proxy.send_event(UserEvent::DirChanged);
-        }) {
-            eprintln!("repository watch failed (no auto refresh): {e}");
-        }
-    } else {
+    // A repository view watches the whole tree -- every extension matters there, a
+    // `.go` change is exactly what we want to notice. Otherwise the inbox only cares
+    // about the reports under the scan root.
+    if diff_repos.is_empty() {
         let dir_proxy = event_loop.create_proxy();
         let root = app.root.clone();
         if let Err(e) = mdv_core::watch::spawn_debounced_recursive(&root, move || {
@@ -449,12 +483,25 @@ fn main() -> Result<()> {
         }) {
             eprintln!("inbox watch failed (quick open still works): {e}");
         }
-        app.refresh_inbox();
+    } else {
+        for repo in &diff_repos {
+            let proxy = event_loop.create_proxy();
+            let watched = repo.clone();
+            if let Err(e) = mdv_core::watch::spawn_debounced_recursive_all(repo, move || {
+                let _ = proxy.send_event(UserEvent::DirChanged);
+            }) {
+                eprintln!(
+                    "repository watch failed for {} (no auto refresh): {e}",
+                    watched.display()
+                );
+            }
+        }
     }
+    app.refresh_inbox();
 
-    // Single-instance forwarding: later mdv processes hand their files to us.
-    // Skipped in diff mode, where a handed-over file would have nowhere to go.
-    if app.diff.is_none() {
+    // Single-instance forwarding: later mdv processes hand their files to us. A
+    // handed-over file is just another tab, even when a repository view is open.
+    {
         let open_proxy = event_loop.create_proxy();
         if single::spawn_server(move |paths| {
             let _ = open_proxy.send_event(UserEvent::OpenPaths(paths));
@@ -525,16 +572,30 @@ fn main() -> Result<()> {
             }
 
             Event::UserEvent(UserEvent::DirChanged) => {
-                // In diff mode a tree change means the changes themselves changed.
-                let patch = app.diff.as_mut().and_then(|d| d.refresh());
-                if app.diff.is_some() {
-                    if let Some(p) = patch {
-                        debug_patch(&p);
-                        push(&webview, &patch_js(&p));
+                // Repository changes and inbox changes arrive as the same event; do
+                // both and let whichever has nothing to do be cheap.
+                //
+                // Every repository view refreshes, but only the visible one pushes a
+                // patch: the others are up to date for the moment you switch to them,
+                // the same way a changed background report is.
+                let active_id = app.active_id();
+                for i in 0..app.tabs.len() {
+                    if !app.tabs[i].is_diff() {
+                        continue;
                     }
-                    window.set_title(&window_title(&app));
-                    return;
+                    let is_active = Some(app.tabs[i].id) == active_id;
+                    match app.tabs[i].reload() {
+                        Ok(Some(p)) => {
+                            if is_active {
+                                debug_patch(&p);
+                                push(&webview, &patch_js(&p));
+                            }
+                        }
+                        Ok(None) => {}
+                        Err(e) => eprintln!("repository refresh failed: {e}"),
+                    }
                 }
+
                 app.refresh_inbox();
                 push(&webview, &inbox_js(&app));
             }
@@ -896,30 +957,21 @@ fn inbox_js(app: &App) -> String {
 
 /// Full contents of the active tab.
 fn open_js(app: &App) -> String {
-    // Diff mode has no tabs; it renders the repository view as one document.
-    if let Some(d) = app.diff.as_ref() {
-        let (files, add, del) = d.summary();
-        let payload = serde_json::json!({
-            "tabId": 0,
-            "path": display_path(&d.repo),
-            "relPath": &d.label,
-            "title": &d.label,
-            "rev": d.rev,
-            "blocks": d.blocks_html(),
-            "tailDraft": false,
-            "outline": &d.outline,
-            "diff": { "files": files, "add": add, "del": del },
-        });
-        return format!("window.mdv.open({})", js_of(&payload));
-    }
-
     let Some(t) = app.tabs.get(app.active) else {
         return String::from("window.mdv.empty()");
     };
-    let payload = serde_json::json!({
+
+    // A repository view has no file path of its own: the crumb shows the revision
+    // label ("working tree") and the absolute path underneath is the repository.
+    let (path, rel) = match &t.content {
+        TabContent::Diff(d) => (display_path(&d.repo), d.label.clone()),
+        _ => (display_path(t.path()), rel_to(&app.root, t.path())),
+    };
+
+    let mut payload = serde_json::json!({
         "tabId": t.id,
-        "path": display_path(t.path()),
-        "relPath": rel_to(&app.root, t.path()),
+        "path": path,
+        "relPath": rel,
         "title": t.title(),
         "rev": t.rev(),
         "blocks": t.blocks_html(),
@@ -927,6 +979,14 @@ fn open_js(app: &App) -> String {
         "outline": t.outline(),
         "plain": matches!(t.content, TabContent::Plain(_)),
     });
+
+    // The summary line is what makes a diff view a diff view for the frontend; its
+    // presence also selects the wider layout.
+    if let TabContent::Diff(d) = &t.content {
+        let (files, add, del) = d.summary();
+        payload["diff"] = serde_json::json!({ "files": files, "add": add, "del": del });
+    }
+
     format!("window.mdv.open({})", js_of(&payload))
 }
 
@@ -956,14 +1016,6 @@ fn debug_patch(p: &Patch) {
 }
 
 fn window_title(app: &App) -> String {
-    if let Some(d) = app.diff.as_ref() {
-        let repo = d
-            .repo
-            .file_name()
-            .map(|s| s.to_string_lossy().into_owned())
-            .unwrap_or_default();
-        return format!("{} · {} — mdv", i18n::t("diff.title"), repo);
-    }
     match app.active_tab() {
         Some(t) if t.title().is_empty() => format!("{} — mdv", i18n::t("title.untitled")),
         Some(t) => format!("{} — mdv", t.title()),

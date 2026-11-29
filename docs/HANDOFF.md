@@ -104,33 +104,36 @@ release   v0.2.0 已发布 https://github.com/wuxuef2/mdv-viewer/releases/tag/v0
 
 ---
 
-## 分屏（v0.3.0）：现在一步都没做，这里是完整施工图
+## 分屏（v0.3.0）：第一步已完成，接着做第二、三步
 
-用户已批准做分屏，并明确"单独一个大迭代、单独一个版本"。**代码里目前没有任何分屏结构**
-（`grep -i "pane|split"` 只有字符串切分），`App.diff: Option<DiffView>`（`main.rs:136`）
-仍然是"整窗口模式"。下面把这些点全列出来，照着做，不要再现场摸。
+用户已批准做分屏，并明确"单独一个大迭代、单独一个版本"。
 
-### 第一步：`diff` 变成一种 `TabContent`（一个提交）
+**进度**
 
-`app.diff` 现在有 6 个接入点，全在 `main.rs`，逐个收编：
-
-| 位置 | 现在 | 收编成 |
+| 步骤 | 状态 | 提交 |
 |---|---|---|
-| `:339` | `DiffView::load()` → `app.diff = Some(view)` | `TabContent::Diff(view)`，作为一个**标签**打开 |
-| `:346` | diff 模式下不打开文件参数 | 删掉这个特判，标签照常开 |
-| `:436` | diff 模式用 `spawn_debounced_recursive_all` 盯仓库根 | 监听器跟着标签走（diff 用 unfiltered，别的用 `markdown_only`） |
-| `:457` | diff 模式**关掉单实例转发** | 不再关掉：交接来的文件就是普通标签 |
-| `:529` | `DirChanged` 只 `diff.refresh()` 然后 `return` | 逐个 diff 标签 refresh，各自产 patch（没有 diff 标签就走原来的 inbox 刷新） |
-| `:900` `open_js()` | 特判 `"tabId": 0`、无标签集 | 走统一标签分支，`tabId` 是真的 id |
-| `:959` `window_title()` | 特判 repo 名 | 用标签标题，不再特判 |
+| ① `diff` 变成一种 `TabContent` | ✅ 完成 | `feat(app): a repository view is a tab` |
+| ② 前端状态拆成 per-pane | ⬜ 未开始 | |
+| ③ 布局与焦点 | ⬜ 未开始 | |
 
-`DiffView` 的接口够用，**不用改**：`blocks_html()` / `refresh() -> Option<Patch>` /
-`summary()` / `repo` 字段。
+### 第一步做完之后现在的样子（别再"顺手改回去"）
 
-`--diff` 的用户可见行为在这一步**应当完全不变**（标签条上多一个标签，正文一模一样）——
-这就是这一步的验收标准：`mdv --diff` 截图与 v0.2.0 对比，再改一个文件看它自己刷新。
+- `App.diff` 字段**已删除**：`--diff` 只是"打开一个 `TabContent::Diff` 标签"（`App::open_diff`）
+- `mdv --diff`（不带文件）→ 只有 diff 一个标签；`mdv --diff report.md` → 两个标签。
+  "不带参数就打开最新报告"这条**只在没有 `--diff` 时**生效，否则会凭空多出一个标签
+- 单实例转发**不再**在 diff 模式下关闭：`mdv other.md` 把文件加成另一个标签
+- 标签名与窗口标题是 `<label> · <仓库名>`（`DiffView.title`，由 `repo_name()` 生成），
+  两个仓库视图不再同名
+- diff 标签**不进** `closed` 栈：仓库视图不是文档，恢复它没有意义
+- `DirChanged` 现在做两件事：刷新**所有** diff 标签（只有可见的那个推 patch，其余只更新内部状态），
+  再刷收件箱。监听器二选一：没有 diff 标签 → 盯扫描根（只看 md）；有 → 每个 diff 标签盯自己的
+  仓库（全部扩展名），两者不叠加，避免同一次保存跑两遍 `git diff`
+- 前端这一步**一行没改**：`open()` 仍然按 payload 里有没有 `diff` 来切 `body.diff-mode`，
+  所以切到 diff 标签时收件箱隐藏、切回报告时又出现
+- 已验证（截图 + 进程数）：Ctrl+Tab 跨内容类型、`Alt+←` 从 diff 回到报告、
+  单实例转发后进程数仍为 1、diff 标签实时刷新（`rev 1`，新增 hunk 分组出现在大纲里）
 
-### 第二步：前端状态拆成 per-pane（一个提交，最费劲）
+### 第二步：前端状态拆成 per-pane（下一步，最费劲的一步）
 
 现在这些是模块级单例，共 79 处引用：
 
@@ -150,9 +153,9 @@ release   v0.2.0 已发布 https://github.com/wuxuef2/mdv-viewer/releases/tag/v0
 
 同时把三处 body 级的 diff 判断降级成**窗格级**（`diff-mode` 从 `<body>` 挪到 pane 元素上）：
 
-- `app.js:788` `document.body.classList.toggle("diff-mode", !!msg.diff)`
-- `app.js:642` 大纲为空时的文案（diff 里"没有改动"与"没有标题"是两句话）
-- `style.css:516`（放宽行宽）、`style.css:631`（diff 里隐藏收件箱）
+- `web/app.js`：`document.body.classList.toggle("diff-mode", !!msg.diff)`
+- `web/app.js`：大纲为空时的文案（diff 里"没有改动"与"没有标题"是两句话）
+- `web/style.css`：`body.diff-mode .prose`（放宽行宽）、`body.diff-mode #inbox`（隐藏收件箱）
 
 ### 第三步：布局与焦点（一个提交）
 
@@ -273,8 +276,8 @@ cargo build --release             # 同时验证 rc.exe 图标生成
 ## 建议的下一轮起点
 
 1. **先 `cargo test` + `git log -3` 核对状态**（上面"现在的状态"那一段）
-2. **做分屏，按上面"分屏（v0.3.0）"那张施工图走**：diff 进窗格 → per-pane 状态 → 布局与焦点，
-   一个提交一步，第一步的验收是"`--diff` 行为与 v0.2.0 逐像素一致"
+2. **继续分屏，从第二步（per-pane 状态）开始**：第一步已在 `feat(app): a repository view is a tab`
+   落地并验证过，第二步不动 Rust，只动 `web/app.js`；第三步是布局与焦点
 3. 分屏之后的高性价比小口子：打开文件对话框、KaTeX、`@file:line` 可点击、跨文件搜索、导出 PDF
 4. 发下一版时注意：`scripts/publish.ps1` 的**发布那一步在本机会卡住**（构建/打包/推送正常），
    发布用 `scripts/release-payload.py` + 两条 `curl`（`docs/PUBLISHING.md` 有完整命令和原因）

@@ -120,6 +120,8 @@ mdv --diff --path services  # limit to a subdirectory
 
 This answers "what did the agent just change?" in the window you are already reading in. It reads; it does not edit, so it is not a replacement for an IDE diff.
 
+It opens as a **tab**, so it lives in the same strip as the reports it talks about, and `mdv --diff report.md` gives you both.
+
 What it gives you:
 
 - **Dual line numbers** (old and new), so a reference is unambiguous
@@ -130,7 +132,7 @@ What it gives you:
 - **Live**: the repository is watched, so the view follows an agent's edits within ~150ms without moving your scroll position
 - **Untracked files included** -- `git diff` never shows them, and "a new file appeared" is exactly what must not be missed
 
-Limits, stated plainly: unified only (no side-by-side), read-only, no hunk folding, and it shows uncommitted work against `HEAD`. For "what changed in this PR", use GitHub or ask the agent to write a report.
+Limits, stated plainly: unified only (side-by-side is the next release), read-only, no hunk folding, and it shows uncommitted work against `HEAD`. For "what changed in this PR", use GitHub or ask the agent to write a report.
 
 ### Keys
 

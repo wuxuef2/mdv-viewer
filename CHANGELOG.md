@@ -2,6 +2,15 @@
 
 <p><b>English</b> · <a href="CHANGELOG.zh-CN.md">简体中文</a></p>
 
+## Unreleased
+
+### Diff opens as a tab
+
+- `mdv --diff` no longer takes over the window: the repository view is a **tab**, so you can switch back to what you were reading, and `mdv --diff report.md` gives you both. The view itself is unchanged (dual line numbers, word-level marks, hunks in the outline, live refresh).
+- This is the first step of the split view, which is the next release; the view still fills the content area until then.
+- Single-instance forwarding works again while a repository view is open: `mdv other.md` adds the file as another tab instead of being ignored.
+- The tab and the window title read `<revision> · <repository>` (`working tree · mdv-viewer`), so two repository views can be told apart.
+
 ## v0.2.0 — logs become readable, and the window learns a few habits
 
 Everything since v0.1.0. The release that makes a *failed run* readable, not just a finished report.

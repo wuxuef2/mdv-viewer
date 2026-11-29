@@ -28,6 +28,9 @@ pub struct DiffView {
     pub repo: PathBuf,
     /// Human-readable revision label ("working tree", "staged", or a rev).
     pub label: String,
+    /// Label plus the repository name, for the tab strip. Two repository views
+    /// (`--staged` and not, or two repositories) must not both read "working tree".
+    pub title: String,
     pub staged: bool,
     pub path: Option<String>,
     pub blocks: Vec<Block>,
@@ -50,10 +53,12 @@ impl DiffView {
             append_untracked(&mut parsed, &repo, path.as_deref());
         }
         let (blocks, outline) = diff::render(&parsed, &label);
+        let title = format!("{label} · {}", repo_name(&repo));
 
         Ok(DiffView {
             repo,
             label,
+            title,
             staged,
             path,
             blocks,
@@ -152,9 +157,15 @@ fn find_number(cell: &str, marker: &str) -> Option<u32> {
     digits.parse().ok()
 }
 
+/// The last path component of the repository, for the tab strip.
+fn repo_name(repo: &Path) -> String {
+    repo.file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| repo.display().to_string())
+}
+
 /// `git rev-parse --show-toplevel`
-pub fn repo_root(start: &Path) -> Result<PathBuf> {
-    let out = Command::new("git")
+pub fn repo_root(start: &Path) -> Result<PathBuf> {    let out = Command::new("git")
         .current_dir(start)
         .arg("rev-parse")
         .arg("--show-toplevel")
