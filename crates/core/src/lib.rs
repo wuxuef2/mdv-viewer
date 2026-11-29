@@ -10,6 +10,6 @@ pub mod patch;
 pub mod quote;
 pub mod watch;
 
-pub use block::{Block, BlockKind, OutlineItem, Parsed};
+pub use block::{Block, BlockKind, Child, ListItems, OutlineItem, Parsed};
 pub use doc::Doc;
-pub use patch::{Op, Patch};
+pub use patch::{InnerOp, Op, Patch};

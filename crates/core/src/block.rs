@@ -40,6 +40,99 @@ pub struct Block {
     /// 1-based，源码起止行。生成引用时才用，不进 HTML。
     pub line_start: u32,
     pub line_end: u32,
+    /// 容器块拆出来的子项（目前只有列表）。有它才能做块内的二级 diff：
+    /// agent 往列表里追加一条时，只插入一个 `<li>`，而不是整块重渲染。
+    pub items: Option<ListItems>,
+}
+
+/// 容器块的一个子项。
+#[derive(Debug, Clone)]
+pub struct Child {
+    pub hash: u64,
+    pub html: String,
+}
+
+/// 列表块拆成「前缀 + 若干 <li> + 后缀」，便于按项做增量更新。
+#[derive(Debug, Clone)]
+pub struct ListItems {
+    pub prefix: String,
+    pub suffix: String,
+    pub items: Vec<Child>,
+}
+
+impl ListItems {
+    /// 把子项重新拼回完整 HTML（必须与拆分前逐字节相同）。
+    pub fn join(&self) -> String {
+        let mut s = String::with_capacity(self.prefix.len() + self.suffix.len() + 64);
+        s.push_str(&self.prefix);
+        for it in &self.items {
+            s.push_str(&it.html);
+        }
+        s.push_str(&self.suffix);
+        s
+    }
+}
+
+/// 把列表 HTML 按顶层 `<li>` 切开。
+///
+/// 只在深度 0 处切分：嵌套列表的 `<li>` 在更深的层级，不会误切。
+/// comrak 输出的 `<li>` 是干净的（文本内容已转义，代码块里的 `<li` 也是转义的），
+/// 所以这个扫描是安全的。
+pub fn split_list_items(html: &str) -> Option<ListItems> {
+    let bytes = html.as_bytes();
+    let first = find_byte_seq(bytes, 0, b"<li")?;
+
+    let mut items = Vec::new();
+    let mut depth = 0usize;
+    let mut start = 0usize;
+    let mut last_end = 0usize;
+    let mut i = first;
+
+    while i < bytes.len() {
+        if bytes[i..].starts_with(b"</li>") {
+            depth -= 1;
+            i += 5;
+            if depth == 0 {
+                // 把紧随其后的换行一起收进条目，保证 join() 能逐字节还原
+                if bytes.get(i) == Some(&b'\n') {
+                    i += 1;
+                }
+                let piece = &html[start..i];
+                last_end = i;
+                items.push(Child {
+                    hash: xxh3_64(piece.as_bytes()),
+                    html: piece.to_string(),
+                });
+            }
+            continue;
+        }
+        if bytes[i..].starts_with(b"<li") && matches!(bytes.get(i + 3), Some(b'>') | Some(b' ')) {
+            if depth == 0 {
+                start = i;
+            }
+            depth += 1;
+            i += 3;
+            continue;
+        }
+        i += 1;
+    }
+
+    if items.is_empty() || depth != 0 {
+        return None;
+    }
+
+    Some(ListItems {
+        prefix: html[..first].to_string(),
+        suffix: html[last_end..].to_string(),
+        items,
+    })
+}
+
+fn find_byte_seq(hay: &[u8], from: usize, needle: &[u8]) -> Option<usize> {
+    if needle.is_empty() || from >= hay.len() {
+        return None;
+    }
+    (from..hay.len()).find(|&i| hay[i..].starts_with(needle))
 }
 
 /// 侧边栏导航的一项。
@@ -137,6 +230,11 @@ pub fn parse(src: &str) -> Parsed {
         let hash = xxh3_64(inner.as_bytes());
 
         blocks.push(Block {
+            items: if kind == BlockKind::List {
+                split_list_items(&inner)
+            } else {
+                None
+            },
             html: inner,
             hash,
             kind,
@@ -301,5 +399,37 @@ mod tests {
     fn document_without_headings_has_empty_outline() {
         let p = parse("就是一段话，没有标题。\n");
         assert!(p.outline.is_empty());
+    }
+
+    #[test]
+    fn list_items_split_and_rejoin_exactly() {
+        let p = parse("- a\n\n- b\n\n- c\n");
+        let items = p.blocks[0].items.as_ref().expect("列表块应可拆分");
+        assert_eq!(items.items.len(), 3);
+        assert_eq!(items.join(), p.blocks[0].html, "拆了必须能原样拼回去");
+    }
+
+    #[test]
+    fn nested_lists_stay_inside_one_item() {
+        let p = parse("- 外层\n  - 内层 a\n  - 内层 b\n");
+        let items = p.blocks[0].items.as_ref().unwrap();
+        assert_eq!(items.items.len(), 1, "嵌套列表属于外层那一个 <li>");
+        assert_eq!(items.join(), p.blocks[0].html);
+    }
+
+    #[test]
+    fn ordered_list_split_preserves_attributes() {
+        let p = parse("3. a\n4. b\n");
+        let items = p.blocks[0].items.as_ref().unwrap();
+        assert_eq!(items.items.len(), 2);
+        assert!(items.prefix.contains("<ol"), "前缀应保留有序列表的 start");
+        assert_eq!(items.join(), p.blocks[0].html);
+    }
+
+    #[test]
+    fn non_list_blocks_have_no_items() {
+        let p = parse("# 标题\n\n段落\n");
+        assert!(p.blocks[0].items.is_none());
+        assert!(p.blocks[1].items.is_none());
     }
 }
