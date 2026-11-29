@@ -62,6 +62,62 @@ pub fn is_markdown(p: &Path) -> bool {
     )
 }
 
+/// 收件箱里的一条报告。
+#[derive(Debug, Clone)]
+pub struct Entry {
+    pub path: PathBuf,
+    /// 文件名（含扩展名）
+    pub name: String,
+    /// 相对 root 的目录，用作副标题
+    pub dir: String,
+    pub mtime: std::time::SystemTime,
+    /// 上次看过之后又变过
+    pub unread: bool,
+}
+
+/// 扫描并按修改时间倒序排出收件箱。
+///
+/// `seen` 记录「这份报告我上次看到的是哪个版本」，
+/// 只要文件的 mtime 比它新，就打未读点。
+pub fn entries(
+    root: &Path,
+    max_depth: usize,
+    limit: usize,
+    seen: &std::collections::HashMap<PathBuf, std::time::SystemTime>,
+) -> Vec<Entry> {
+    let files = scan_markdown(root, max_depth, limit.saturating_mul(8));
+
+    let mut out: Vec<Entry> = files
+        .into_iter()
+        .filter_map(|path| {
+            let meta = std::fs::metadata(&path).ok()?;
+            let mtime = meta.modified().ok()?;
+            let seen_at = seen.get(&path).copied();
+            let name = path
+                .file_name()
+                .map(|n| n.to_string_lossy().to_string())
+                .unwrap_or_default();
+            let dir = path
+                .parent()
+                .and_then(|p| p.strip_prefix(root).ok())
+                .map(|p| p.display().to_string().replace('\\', "/"))
+                .unwrap_or_default();
+
+            Some(Entry {
+                unread: seen_at.map(|s| mtime > s).unwrap_or(true),
+                path,
+                name,
+                dir,
+                mtime,
+            })
+        })
+        .collect();
+
+    out.sort_by(|a, b| b.mtime.cmp(&a.mtime).then_with(|| a.name.cmp(&b.name)));
+    out.truncate(limit);
+    out
+}
+
 /// 快速打开的匹配：文件名命中优先，其次路径命中。
 pub fn match_paths<'a>(files: &'a [PathBuf], query: &str, limit: usize) -> Vec<&'a PathBuf> {
     let q = query.trim().to_lowercase();
@@ -140,5 +196,40 @@ mod tests {
     fn match_returns_nothing_when_absent() {
         let files = vec![PathBuf::from("a.md")];
         assert!(match_paths(&files, "zzz", 10).is_empty());
+    }
+
+    #[test]
+    fn entries_mark_unread_by_mtime_and_sort_newest_first() {
+        use std::collections::HashMap;
+        use std::time::{Duration, SystemTime};
+
+        let root = std::env::current_dir()
+            .unwrap()
+            .join(format!("mdv-inbox-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("sub")).unwrap();
+
+        std::fs::write(root.join("old.md"), "# old\n").unwrap();
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join("sub/new.md"), "# new\n").unwrap();
+        std::fs::write(root.join("skip.txt"), "not markdown").unwrap();
+
+        // 让 old.md 看起来更旧，保证排序确定
+        let later = SystemTime::now() + Duration::from_secs(5);
+        // 把 seen 设为「未来」，两个文件都应判定为已读
+        let mut seen = HashMap::new();
+        seen.insert(root.join("sub/new.md"), later);
+        seen.insert(root.join("old.md"), later);
+
+        let got = entries(&root, 2, 10, &seen);
+        assert_eq!(got.len(), 2, "只认 .md，txt 不算");
+        assert!(got.iter().all(|e| !e.unread), "seen 比 mtime 新 → 已读");
+        assert!(got[0].mtime >= got[1].mtime, "按修改时间倒序");
+
+        // 空 seen → 全部未读
+        let got = entries(&root, 2, 10, &HashMap::new());
+        assert!(got.iter().all(|e| e.unread));
+
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

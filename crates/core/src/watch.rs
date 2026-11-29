@@ -24,6 +24,21 @@ pub fn spawn_debounced<F>(target: &Path, on_change: F) -> notify::Result<()>
 where
     F: Fn() + Send + 'static,
 {
+    spawn(target, false, on_change)
+}
+
+/// 递归版本：用于监听整个报告目录，发现新出现的报告。
+pub fn spawn_debounced_recursive<F>(target: &Path, on_change: F) -> notify::Result<()>
+where
+    F: Fn() + Send + 'static,
+{
+    spawn(target, true, on_change)
+}
+
+fn spawn<F>(target: &Path, recursive: bool, on_change: F) -> notify::Result<()>
+where
+    F: Fn() + Send + 'static,
+{
     let (tx, rx) = channel::<Event>();
 
     let mut watcher = notify::recommended_watcher(move |res: notify::Result<Event>| {
@@ -50,7 +65,14 @@ where
         None
     };
 
-    watcher.watch(&watch_root, RecursiveMode::NonRecursive)?;
+    watcher.watch(
+        &watch_root,
+        if recursive {
+            RecursiveMode::Recursive
+        } else {
+            RecursiveMode::NonRecursive
+        },
+    )?;
 
     std::thread::Builder::new()
         .name("mdv-watch".into())

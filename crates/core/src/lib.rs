@@ -12,4 +12,5 @@ pub mod watch;
 
 pub use block::{Block, BlockKind, Child, ListItems, OutlineItem, Parsed};
 pub use doc::Doc;
+pub use inbox::{Entry, entries};
 pub use patch::{InnerOp, Op, Patch};
