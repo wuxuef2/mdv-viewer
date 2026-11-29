@@ -2,7 +2,7 @@
 
 > **这不是对外文档。** 它是给"下一轮会话"或未来自己的接力说明，所以中文单语，
 > 不按 README 那套中英成对的规则维护。
-> 最后更新：v0.2.0 发布之后，加入源码阅读。
+> 最后更新：v0.3.0 发布准备完成时。
 
 ---
 
@@ -11,8 +11,9 @@
 `mdv` 是一个 Rust + WebView2 的**轻量阅读器，用来读 agent 产出的东西**：Markdown 报告、
 代码改动（diff）、日志和纯文本、以及源码文件。定位是"vscode 太重"，所以拒绝编辑器和日志平台那类功能。
 
-**v0.2.0 已经发布**（tag、GitHub Release、zip + sha256 全在）。
-下一个大迭代是**分屏**：用户已批准，要单独发一版（v0.3.0），施工图在下面「分屏（v0.3.0）」一节。
+现在是 **v0.3.0**：代码和 tag 都已就绪，**只差 GitHub Release 这个对象**（需要 token，
+见 `docs/PUBLISHING.md`）。这一版包含「源码阅读」和「diff 变成标签」两件事。
+下一个大迭代是**分屏**：用户已批准，要单独发一版（v0.4.0），施工图在下面「分屏（v0.4.0）」一节。
 
 ---
 
@@ -20,15 +21,19 @@
 
 ```
 仓库      git@github.com:wuxuef2/mdv-viewer.git   (public, MIT)
-HEAD      main = v0.2.0 的 tag + 3 个纯文档提交（无代码差异），`git log -1` 看具体
-提交数    以 `git rev-list --count HEAD` 为准（v0.2.0 发布时是 62；别在文档里写死，写完就过时）
-标签      v0.1.0 -> 79a534d   v0.2.0 -> 056c663（都已推送）
+HEAD      `git log -1`：v0.3.0 的 tag 指向的那个提交
+提交数    以 `git rev-list --count HEAD` 为准（v0.3.0 发布时是 68；别在文档里写死，写完就过时）
+标签      v0.1.0 -> 79a534d   v0.2.0 -> 056c663   v0.3.0 -> 本轮发布提交（都已推送）
 测试      121 通过（core 91 + app 30），`cargo test` 干净
-release   v0.2.0 已发布 https://github.com/wuxuef2/mdv-viewer/releases/tag/v0.2.0
-          资产 mdv-v0.2.0-win64.zip (2,743,394 B, sha256 3311506918B2D872…) + .sha256
-          本地与线上哈希一致，release 页匿名可访问
+release   v0.3.0 工件本地已生成 dist/mdv-v0.3.0-win64.zip
+         （2,753,038 B，sha256 F0192214C03CDA07949848A0FFD8915019B944806F79C9349A2CA24EAE36C4E9）
+          GitHub Release 待发布（这一步本轮用 token 补上）
 工作区    干净
 ```
+
+⚠️ **v0.3.0 的 GitHub Release**：`git tag v0.3.0` 已推、`dist/` 里的 zip 和 sha256 已生成、
+`docs/RELEASE-v0.3.0.md` 已写好。缺的只是"建 Release + 传附件"，用
+`scripts/release-payload.py` + 两条 `curl.exe`（`docs/PUBLISHING.md` 有完整命令）。
 
 规模：core 3685 行 / app 2635 行 / 前端 2771 行 / vendor 1.63 MB，release exe 3.76 MB
 （冷启动中位数仍是 217ms，5 次实测；二进制比 v0.2.0 的 3.75MB 多了约 14KB）。
@@ -44,7 +49,7 @@ release   v0.2.0 已发布 https://github.com/wuxuef2/mdv-viewer/releases/tag/v0
 | 拖放遮罩 | GUI 截图（含"默认隐藏"这条，抓出过一次 `hidden` 被 CSS 压掉的 bug） |
 | 流式渲染没退化 | `scripts/live-test.ps1`：追加 6 段，屏幕不动，只出「↓ 6 条更新」 |
 
-**源码阅读（v0.2.0 之后）哪些结论是"真跑过"的**：
+**v0.3.0 里哪些结论是"真跑过"的（源码阅读）**：
 
 | 结论 | 怎么验证的 |
 |---|---|
@@ -54,6 +59,10 @@ release   v0.2.0 已发布 https://github.com/wuxuef2/mdv-viewer/releases/tag/v0
 | 快速打开与转发 | GUI：`Ctrl+P` 列表里出现 `block.rs` 等源码并能打开；`mdv web/app.js` 转发后进程数仍为 1 |
 | 超长与截断 | GUI：14.9MB 的 `.rs` 显示「文件太大，省略了后面的 10.2 MB」，开头正常渲染 |
 | 边改边读 | GUI：打开 `.rs` 后追加 40 行 → `rev 1` + 「↓ 1 条更新」，滚动位置不动 |
+
+v0.3.0 的另一半（diff 变成标签）在当时那个提交里验证过：`mdv --diff report.md` 两个标签、
+`Ctrl+Tab` 跨内容类型、`Alt+←` 从 diff 回报告、转发文件加成第三个标签且进程数仍为 1、
+仓库改动实时刷新让 rev 到 1 且大纲出现新 hunk 分组。
 
 ---
 
@@ -104,21 +113,23 @@ release   v0.2.0 已发布 https://github.com/wuxuef2/mdv-viewer/releases/tag/v0
 
 | # | 缺口 | 成本 | 备注 |
 |---|---|---|---|
-| 1 | **分屏** | 1 天+ | 报告 + diff 并排。**施工图在上面**，用户要求单独发一版（v0.3.0） |
+| 1 | **分屏** | 1 天+ | 报告 + diff 并排。**施工图在上面**，用户要求单独发一版（v0.4.0） |
 | 5 | 打开文件对话框 | 1 小时 | 无命令行时的入口（拖放已经覆盖大半） |
 | 7 | KaTeX 公式 | 半天 | 同 mermaid 路子 vendor 一个 gz |
 | 8 | `@file:line` 引用可点击 | 半天 | 前置的"读任意源文件"**已完成**；剩下把渲染出来的引用变成可点跳转 |
 | 9 | 跨文件全文搜索 | 1 天 | 在收件箱里找"哪份报告提到 retry" |
 | 10 | 导出 PDF | 半天 | |
 
-已完成（v0.2.0，都已发布）：快速打开含日志、`Alt+←/→`、`Ctrl+Shift+T`、拖放、
+已完成（v0.2.0）：快速打开含日志、`Alt+←/→`、`Ctrl+Shift+T`、拖放、
 日志里的脚本报错/错误堆栈/assert 识别。
+
+已完成（v0.3.0）：源码阅读（行号引用、语法着色、实时刷新、头部截断）、diff 变成标签。
 
 **不建议做**：编辑器、diff 编辑/暂存、日志查询语言、聚合、云同步、协作批注。
 
 ---
 
-## 分屏（v0.3.0）：第一步已完成，接着做第二、三步
+## 分屏（v0.4.0）：第一步已完成，接着做第二、三步
 
 用户已批准做分屏，并明确"单独一个大迭代、单独一个版本"。
 
@@ -183,7 +194,7 @@ release   v0.2.0 已发布 https://github.com/wuxuef2/mdv-viewer/releases/tag/v0
 - `Alt+←/→` 的历史单元要加窗格维度（现在是 `(标签, 滚动比例)`，分屏后应是 `(窗格, 标签, 比例)`）
 - `Ctrl+Shift+T` 恢复的标签进焦点窗格
 - `live-test.ps1` 只覆盖单窗格；分屏改动后要**另外**手测"边写报告边看 diff"同时刷新
-- 版本号：这是 v0.3.0，CHANGELOG 里另起一节，不塞进 v0.2.0
+- 版本号：这是 v0.4.0，CHANGELOG 里另起一节，不塞进 v0.3.0
 
 ---
 
@@ -283,6 +294,12 @@ cargo build --release             # 同时验证 rc.exe 图标生成
   靠 `git checkout --` 救回来）。批量改文档用编辑器，或先 `if ($pair -is [array])` 判断。
 - **本轮还踩过**：`git add -A` 把临时提交信息文件一起加进了提交（本地仓库没有 gitignore 它），
   所以提交信息文件写到 `%TEMP%`，或者 `git add <具体文件>`。
+- **DSH 文件沙箱下 WebView2 起不来**：进程秒退，stderr 是 `WebView2 error HRESULT(0x8000FFFF)`。
+  WebView2 的浏览器/渲染进程之间走命名管道，沙箱禁止；`WEBVIEW2_USER_DATA_FOLDER` 指到工作区
+  也没用。GUI 验收必须在 danger-full-access（或普通桌面）下跑，这不是 mdv 的 bug。
+- **验证滚动不用抢键盘**：`SetForegroundWindow` 经常失败，`SendKeys` 会发给别的窗口；
+  把鼠标移到窗口内容区，发 `mouse_event(MOUSEEVENTF_WHEEL)` 就能让页面滚动，可靠得多。
+  截图仍按老规矩 `PrintWindow(hwnd, hdc, 2)` 抓两次。
 
 ---
 

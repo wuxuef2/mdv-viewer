@@ -2,14 +2,9 @@
 
 <p><b>English</b> · <a href="CHANGELOG.zh-CN.md">简体中文</a></p>
 
-## Unreleased
+## v0.3.0 — read the code, not just the report
 
-### Diff opens as a tab
-
-- `mdv --diff` no longer takes over the window: the repository view is a **tab**, so you can switch back to what you were reading, and `mdv --diff report.md` gives you both. The view itself is unchanged (dual line numbers, word-level marks, hunks in the outline, live refresh).
-- This is the first step of the split view, which is the next release; the view still fills the content area until then.
-- Single-instance forwarding works again while a repository view is open: `mdv other.md` adds the file as another tab instead of being ignored.
-- The tab and the window title read `<revision> · <repository>` (`working tree · mdv-viewer`), so two repository views can be told apart.
+Everything since v0.2.0. Two things change: any source file can be opened and read as a tab, and the repository view becomes a tab like the reports -- the first step of the split view.
 
 ### Source files
 
@@ -19,6 +14,21 @@
 - **No log semantics**: source code goes through its own renderer (`mdv-core::code`), so a line that says `Error` is not tinted as a failure, a leading `[14:22:01]` is not dimmed as a timestamp, and stack frames are not grouped. The file is still watched, so an agent editing it updates the view in place.
 - Quick open and drop accept source files, each kind with its own scan budget so a large `src/` tree cannot crowd the reports out of the list; the inbox stays a list of reports.
 - No symbol outline yet: the outline pane is hidden for a source file rather than left empty. A language the vendored highlighter does not carry (PowerShell, Dart) still opens, numbered and flat.
+
+### Diff opens as a tab
+
+- `mdv --diff` no longer takes over the window: the repository view is a **tab**, so you can switch back to what you were reading, and `mdv --diff report.md` gives you both. The view itself is unchanged (dual line numbers, word-level marks, hunks in the outline, live refresh).
+- This is the first step of the split view, which is the next release; the view still fills the content area until then.
+- Single-instance forwarding works again while a repository view is open: `mdv other.md` adds the file as another tab instead of being ignored.
+- The tab and the window title read `<revision> · <repository>` (`working tree · mdv-viewer`), so two repository views can be told apart.
+
+### Measured
+
+| Metric | Value |
+|---|---|
+| Cold start (process start → window handle, median of 5) | **217 ms** |
+| Binary (release, LTO + strip, mermaid included) | **3.76 MB** |
+| Unit tests | **121** (91 core + 30 app) |
 
 ## v0.2.0 — logs become readable, and the window learns a few habits
 
