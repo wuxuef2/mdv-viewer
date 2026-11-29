@@ -1,7 +1,10 @@
-//! Inline the three static frontend files into a single HTML string.
+//! Inline the static frontend files into a single HTML string.
 //!
 //! Deliberately no frontend build step: no npm, no bundler, no node_modules.
 //! Edit `web/*`, run `cargo run` again, done.
+//!
+//! `i18n.js` is a separate file on purpose: the translation table can then be
+//! edited without touching any logic.
 //!
 //! mermaid is the exception: its bundle is 5.5MB, which would slow cold start and multiply
 //! the binary. So it is **gzip-embedded and injected on demand**: only when a document really
@@ -12,6 +15,7 @@ use std::sync::OnceLock;
 
 const HTML: &str = include_str!("../../../web/index.html");
 const CSS: &str = include_str!("../../../web/style.css");
+const I18N: &str = include_str!("../../../web/i18n.js");
 const JS: &str = include_str!("../../../web/app.js");
 
 /// The gzipped mermaid UMD build (5.49MB -> 1.59MB)
@@ -19,6 +23,7 @@ const MERMAID_GZ: &[u8] = include_bytes!("../../../web/vendor/mermaid.min.js.gz"
 
 pub fn page() -> String {
     HTML.replace("/*{{CSS}}*/", CSS)
+        .replace("//{{I18N}}", I18N)
         .replace("//{{JS}}", JS)
 }
 

@@ -1,0 +1,27 @@
+{
+  "crates/app/src/main.rs": {
+    "mod single;": "mod i18n;\nmod single;",
+    "    about = \"面向 agent 工作流的 Markdown 报告阅读器\",": "    about = \"A Markdown report viewer built for the agent era\",",
+    "    after_help = \"已在运行时，再次执行会把文件交给已开的窗口，不会弹新窗。\"": "    after_help = \"If an instance is already running this hands the files to it instead of opening a new window.\"",
+    "fn main() -> Result<()> {": "fn main() -> Result<()> {\n    // Resolve the UI language before anything can render.\n    i18n::load();",
+    "        Some(d) => format!(\"{} — mdv\", d.title),": "        Some(d) if d.title.is_empty() => format!(\"{} — mdv\", i18n::t(\"title.untitled\")),\n        Some(d) => format!(\"{} — mdv\", d.title),",
+    "                            Some(Ok(())) => \"已复制引用，粘回给 agent 即可\",": "                            Some(Ok(())) => i18n::t(\"toast.copied\"),",
+    "                            _ => \"复制失败（剪贴板不可用）\",": "                            _ => i18n::t(\"toast.copyFailed\"),",
+    "                                    js_string(\"图表渲染器解压失败\")": "                                    js_string(i18n::t(\"toast.mermaidFailed\"))",
+    "                eprintln!(\"无法打开 {}: {e}\", path.display());": "                eprintln!(\"cannot open {}: {e}\", path.display());",
+    "            eprintln!(\"监听失败（仍可阅读，只是不会自动刷新）: {e}\");": "            eprintln!(\"watch failed (reading still works, no auto refresh): {e}\");",
+    "        eprintln!(\"收件箱监听失败（仍可快速打开）: {e}\");": "        eprintln!(\"inbox watch failed (quick open still works): {e}\");",
+    "        eprintln!(\"单实例转发不可用（每次启动都会开新窗口）\");": "        eprintln!(\"single-instance forwarding unavailable; every launch opens a new window\");",
+    "                        eprintln!(\"重载失败 {}: {e}\", path.display());": "                        eprintln!(\"reload failed {}: {e}\", path.display());",
+    "                        eprintln!(\"IPC 解析失败: {e}\");": "                        eprintln!(\"bad IPC payload: {e}\");",
+    "                    Some(other) => eprintln!(\"未知 IPC 命令: {other}\"),": "                    Some(other) => eprintln!(\"unknown IPC command: {other}\"),",
+    "        eprintln!(\"evaluate_script 失败: {e}\");": "        eprintln!(\"evaluate_script failed: {e}\");",
+    "        eprintln!(\"监听失败 {}（仍可阅读，只是不会自动刷新）: {e}\", key.display());": "        eprintln!(\"watch failed {} (reading still works, no auto refresh): {e}\", key.display());",
+    "                eprintln!(\"路径不存在: {}\", p.display());": "                eprintln!(\"no such path: {}\", p.display());",
+    "                    Some(\"ready\") => {": "                    Some(\"ready\") => {\n                        push(&webview, &format!(\"window.mdv.lang({})\", js_string(i18n::lang().code())));",
+    "                    Some(\"copy\") => {": "                    Some(\"set-lang\") => {\n                        let pref = match value.get(\"value\").and_then(|v| v.as_str()) {\n                            Some(\"auto\") => i18n::LangPref::Auto,\n                            Some(\"zh\") => i18n::LangPref::Zh,\n                            Some(\"en\") => i18n::LangPref::En,\n                            Some(\"cycle\") => i18n::pref().next(),\n                            _ => i18n::pref(),\n                        };\n                        let lang = i18n::set_pref(pref);\n                        push(&webview, &format!(\"window.mdv.lang({})\", js_string(lang.code())));\n                        window.set_title(&window_title(&app));\n                    }\n\n                    Some(\"copy\") => {"
+  },
+  "crates/core/src/doc.rs": {
+    "        .unwrap_or(\"untitled\")": "        .unwrap_or_default()"
+  }
+}

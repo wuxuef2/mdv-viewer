@@ -1,0 +1,312 @@
+//! UI language: the setting, its persistence, and the handful of strings Rust
+//! itself emits.
+//!
+//! The frontend keeps its own dictionary (it owns far more strings); this module
+//! only covers text Rust sends over IPC or puts into a window title. Two
+//! dictionaries is a deliberate trade: sharing one resource file would need a
+//! build step, and this project has none. Keep `web/app.js`'s I18N in sync.
+//!
+//! The current language is process-wide state rather than something threaded
+//! through every call. There is exactly one window, so a global is honest here
+//! and keeps `window_title` and friends readable.
+
+use serde::{Deserialize, Serialize};
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicU8, Ordering};
+
+/// A concrete language to render in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Lang {
+    Zh = 0,
+    En = 1,
+}
+
+impl Lang {
+    /// Code handed to the frontend.
+    pub fn code(self) -> &'static str {
+        match self {
+            Lang::Zh => "zh",
+            Lang::En => "en",
+        }
+    }
+
+    fn from_u8(v: u8) -> Lang {
+        if v == 0 {
+            Lang::Zh
+        } else {
+            Lang::En
+        }
+    }
+}
+
+/// What the user chose. `Auto` follows the system locale.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum LangPref {
+    #[default]
+    Auto,
+    Zh,
+    En,
+}
+
+impl LangPref {
+    /// Auto -> 中文 -> English -> Auto, for the toolbar button.
+    pub fn next(self) -> Self {
+        match self {
+            LangPref::Auto => LangPref::Zh,
+            LangPref::Zh => LangPref::En,
+            LangPref::En => LangPref::Auto,
+        }
+    }
+
+    pub fn code(self) -> &'static str {
+        match self {
+            LangPref::Auto => "auto",
+            LangPref::Zh => "zh",
+            LangPref::En => "en",
+        }
+    }
+
+    fn as_u8(self) -> u8 {
+        match self {
+            LangPref::Auto => 0,
+            LangPref::Zh => 1,
+            LangPref::En => 2,
+        }
+    }
+
+    fn from_u8(v: u8) -> Self {
+        match v {
+            1 => LangPref::Zh,
+            2 => LangPref::En,
+            _ => LangPref::Auto,
+        }
+    }
+
+    fn resolve(self) -> Lang {
+        match self {
+            LangPref::Zh => Lang::Zh,
+            LangPref::En => Lang::En,
+            LangPref::Auto => resolve_system(),
+        }
+    }
+}
+
+static LANG: AtomicU8 = AtomicU8::new(Lang::En as u8);
+static PREF: AtomicU8 = AtomicU8::new(0);
+
+/// Map the system locale to one of our two languages. Anything not Chinese
+/// falls back to English.
+fn resolve_system() -> Lang {
+    if let Ok(forced) = std::env::var("MDV_LANG") {
+        match forced.to_ascii_lowercase().as_str() {
+            "zh" | "zh-cn" | "zh_cn" => return Lang::Zh,
+            "en" | "en-us" | "en_us" => return Lang::En,
+            _ => {}
+        }
+    }
+
+    match sys_locale::get_locale() {
+        Some(tag) if tag.to_ascii_lowercase().starts_with("zh") => Lang::Zh,
+        _ => Lang::En,
+    }
+}
+
+/// Read the saved preference (a missing or broken config means `Auto`) and make
+/// it the live language.
+pub fn load() {
+    let pref = config_candidates()
+        .iter()
+        .find_map(|path| {
+            std::fs::read_to_string(path)
+                .ok()
+                .and_then(|text| serde_json::from_str::<Config>(&text).ok())
+        })
+        .map(|c| c.lang)
+        .unwrap_or_default();
+
+    apply(pref);
+}
+
+/// Switch preference, persist it, return the language now in effect.
+pub fn set_pref(pref: LangPref) -> Lang {
+    apply(pref);
+    save(pref);
+    lang()
+}
+
+fn apply(pref: LangPref) {
+    PREF.store(pref.as_u8(), Ordering::Relaxed);
+    LANG.store(pref.resolve() as u8, Ordering::Relaxed);
+}
+
+pub fn lang() -> Lang {
+    Lang::from_u8(LANG.load(Ordering::Relaxed))
+}
+
+pub fn pref() -> LangPref {
+    LangPref::from_u8(PREF.load(Ordering::Relaxed))
+}
+
+#[derive(Debug, Default, Serialize, Deserialize)]
+struct Config {
+    #[serde(default)]
+    lang: LangPref,
+}
+
+fn save(pref: LangPref) {
+    let json = match serde_json::to_string_pretty(&Config { lang: pref }) {
+        Ok(j) => j,
+        Err(_) => return,
+    };
+
+    let mut last_error = String::from("no writable candidate");
+    for path in config_candidates() {
+        if let Some(parent) = path.parent() {
+            if !parent.as_os_str().is_empty() {
+                if let Err(e) = std::fs::create_dir_all(parent) {
+                    last_error = format!("{}: {e}", parent.display());
+                    continue;
+                }
+            }
+        }
+        match std::fs::write(&path, &json) {
+            Ok(()) => return,
+            Err(e) => last_error = format!("{}: {e}", path.display()),
+        }
+    }
+
+    eprintln!("could not persist the language preference ({last_error})");
+}
+
+/// One of the few strings Rust itself emits. An unknown key returns the key,
+/// which makes a missing translation obvious instead of silently blank.
+pub fn t(key: &str) -> &'static str {
+    match (lang(), key) {
+        (Lang::Zh, "toast.copied") => "已复制引用，粘回给 agent 即可",
+        (Lang::En, "toast.copied") => "Quote copied - paste it back into your agent",
+        (Lang::Zh, "toast.copyFailed") => "复制失败（剪贴板不可用）",
+        (Lang::En, "toast.copyFailed") => "Copy failed (clipboard unavailable)",
+        (Lang::Zh, "toast.mermaidFailed") => "图表渲染器解压失败",
+        (Lang::En, "toast.mermaidFailed") => "Could not decompress the diagram renderer",
+        (Lang::Zh, "title.untitled") => "未命名",
+        (Lang::En, "title.untitled") => "untitled",
+        _ => "?",
+    }
+}
+
+/// Where the preference may live, in priority order.
+///
+/// Local app data is the normal home; next to the executable supports a portable
+/// install; the working directory is the last resort for restricted accounts and
+/// sandboxes, where the first two can be unwritable.
+fn config_candidates() -> Vec<PathBuf> {
+    let mut out = Vec::new();
+
+    if let Ok(appdata) = std::env::var("LOCALAPPDATA") {
+        if !appdata.is_empty() {
+            out.push(PathBuf::from(appdata).join("mdv").join("config.json"));
+        }
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            out.push(dir.join("mdv-config.json"));
+        }
+    }
+    if let Ok(cwd) = std::env::current_dir() {
+        out.push(cwd.join(".mdv-config.json"));
+    }
+
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Mutex;
+
+    /// The language is process-wide, so tests that change it must serialize.
+    static LOCK: Mutex<()> = Mutex::new(());
+
+    #[test]
+    fn preference_cycles_through_three_states() {
+        assert_eq!(LangPref::Auto.next(), LangPref::Zh);
+        assert_eq!(LangPref::Zh.next(), LangPref::En);
+        assert_eq!(LangPref::En.next(), LangPref::Auto);
+    }
+
+    #[test]
+    fn explicit_preference_wins_and_is_restorable() {
+        let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+
+        assert_eq!(set_pref(LangPref::En), Lang::En);
+        assert_eq!(lang(), Lang::En);
+        assert_eq!(pref(), LangPref::En);
+
+        assert_eq!(set_pref(LangPref::Zh), Lang::Zh);
+        assert_eq!(lang(), Lang::Zh);
+
+        // Restore Auto so other tests and the user's config are not left skewed.
+        set_pref(LangPref::Auto);
+    }
+
+    #[test]
+    fn strings_differ_between_languages() {
+        let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+
+        set_pref(LangPref::Zh);
+        let zh = t("toast.copied");
+        set_pref(LangPref::En);
+        let en = t("toast.copied");
+
+        assert_ne!(zh, en);
+        assert!(en.contains("copied"));
+        set_pref(LangPref::Auto);
+    }
+
+    #[test]
+    fn every_key_is_translated_in_both_languages() {
+        let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+
+        let keys = [
+            "toast.copied",
+            "toast.copyFailed",
+            "toast.mermaidFailed",
+            "title.untitled",
+        ];
+        for key in keys {
+            for pref in [LangPref::Zh, LangPref::En] {
+                set_pref(pref);
+                assert_ne!(t(key), "?", "{key} is missing for {pref:?}");
+            }
+        }
+        set_pref(LangPref::Auto);
+    }
+
+    #[test]
+    fn unknown_key_is_flagged() {
+        let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        set_pref(LangPref::En);
+        assert_eq!(t("nope.nothing"), "?");
+        set_pref(LangPref::Auto);
+    }
+
+    #[test]
+    fn config_roundtrips_and_defaults_to_auto() {
+        let c: Config = serde_json::from_str(r#"{"lang":"en"}"#).unwrap();
+        assert_eq!(c.lang, LangPref::En);
+
+        let c: Config = serde_json::from_str("{}").unwrap();
+        assert_eq!(c.lang, LangPref::Auto);
+
+        let bad = serde_json::from_str::<Config>(r#"{"lang":"klingon"}"#);
+        assert!(bad.is_err(), "an unknown language must not be silently accepted");
+    }
+
+    #[test]
+    fn codes_match_the_frontend() {
+        assert_eq!(Lang::Zh.code(), "zh");
+        assert_eq!(Lang::En.code(), "en");
+        assert_eq!(LangPref::Auto.code(), "auto");
+    }
+}

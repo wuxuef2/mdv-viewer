@@ -11,12 +11,17 @@ comment-documented Rust project coherent.
 | Code comments (`.rs`, `.js`, `.css`, `.py`, `.ps1`) | **English** | the repo is public and read by contributors |
 | Commit messages | **English** | same, and it keeps `git log` uniform |
 | Documentation (`*.md`) | **English primary + `*.zh-CN.md` pair** | see below |
-| Application UI strings (titles, toasts, CLI help, empty states) | **Chinese** | the interface is Chinese |
+| Application UI strings | **zh + en, both required** | `web/i18n.js` (frontend) and `crates/app/src/i18n.rs` (Rust) |
 | Test fixtures (`"# 标题..."`, CJK assertions) | **Chinese** | they exist to prove CJK handling works |
-| Build/developer warnings (`cargo:warning=...`) | **English** | read by developers, not end users |
+| Developer diagnostics (`eprintln!`, `console.error`, `--help`) | **English** | read by developers, not end users |
 
-Do not "helpfully" translate UI strings or test fixtures into English, and do not
-translate English comments back. The four middle rows above are deliberate.
+Do not "helpfully" translate test fixtures into English, and do not drop a
+language from the UI. The two middle rows are deliberate.
+
+**The two dictionaries must stay in sync**: adding a user-visible string means
+adding it to both `web/i18n.js` (zh and en) and, if Rust emits it, to `t()` in
+`crates/app/src/i18n.rs`. A missing key renders as the key itself, which is
+intentional so gaps are visible rather than silently blank.
 
 ## Commit messages
 
@@ -51,7 +56,7 @@ When you change one side, change the other in the same commit.
 ## Verifying a change
 
 ```powershell
-cargo test                                                    # 53 unit tests
+cargo test                                                    # 60 unit tests (46 core + 14 app)
 node --check web/app.js                                       # syntax only, no bundle step
 powershell -ExecutionPolicy Bypass -File scripts\live-test.ps1  # streaming acceptance run
 cargo build --release                                         # also proves rc.exe icon generation

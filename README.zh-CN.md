@@ -68,6 +68,14 @@ mdv                                # 打开当前目录里最新的 .md
 
 **单实例**：已经在运行时，再执行 `mdv other.md` 不会开新窗口，而是把文件加进现有窗口并切过去，然后自己退出（61ms）。这正是 agent 收尾时该调用的方式。
 
+### 界面语言
+
+工具栏最右边那个按钮显示 `自动 / 中文 / EN`，点一下循环切换。`自动` 跟随系统语言；显式选择优先于它，并且重启后仍然记得。
+
+偏好存在 `%LOCALAPPDATA%\mdv\config.json`；那里不可写时依次退到 exe 同级目录、当前目录。`MDV_LANG=zh` 或 `MDV_LANG=en` 可以覆盖自动检测。
+
+切换只影响界面文字，**不会动文档内容**。
+
 ### 键位
 
 | 键 | 作用 |
@@ -136,6 +144,6 @@ $env:MDV_PORT_FILE = "C:\tmp\mdv-port.txt"   # 覆盖单实例端口文件位置
 ## 验收
 
 ```powershell
-cargo test                                                  # 53 个单元测试（core 46 + app 7）
+cargo test                                                  # 60 个单元测试（core 46 + app 14）
 powershell -ExecutionPolicy Bypass -File scripts\live-test.ps1   # 真实流式渲染验收
 ```

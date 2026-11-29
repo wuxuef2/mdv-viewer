@@ -1,0 +1,9 @@
+{
+  "web/app.js": {
+    "      \"<li><code>Ctrl+P</code> 快速打开　<code>Ctrl+B</code> 大纲　<code>Ctrl+W</code> 关标签　<code>Ctrl+Tab</code> 切换</li>\" +": "      \"<li>\" + T(\"empty.keys3\") + \"</li>\" +",
+    "    catch (e) { console.error(\"ipc 不可用\", e); }": "    catch (e) { console.error(\"ipc unavailable\", e); }",
+    "      console.error(\"mermaid 渲染失败\", e);": "      console.error(\"mermaid render failed\", e);",
+    "      console.warn(\"块数量不一致，请求重载:\", els.length, \"!=\", msg.total);": "      console.warn(\"block count mismatch, requesting reload:\", els.length, \"!=\", msg.total);",
+    "        console.error(\"mermaid 初始化失败\", e);": "        console.error(\"mermaid init failed\", e);"
+  }
+}

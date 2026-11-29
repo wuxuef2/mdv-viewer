@@ -68,6 +68,14 @@ mdv                                # open the newest .md in the current director
 
 **Single instance:** while mdv is running, `mdv other.md` does not open a new window. It adds the file to the existing window, switches to it and exits (61ms). That is exactly what an agent should call when it finishes a report.
 
+### UI language
+
+The toolbar's rightmost button shows `自动 / 中文 / EN`; click it to cycle. `auto` follows the system locale, an explicit choice wins over it, and the setting is remembered across restarts.
+
+The preference lives in `%LOCALAPPDATA%\mdv\config.json`, falling back to next-to-the-executable and then the working directory when that is not writable. `MDV_LANG=zh` or `MDV_LANG=en` overrides auto-detection.
+
+Document content is never touched — only the interface chrome switches language.
+
 ### Keys
 
 | Key | Action |
@@ -136,6 +144,6 @@ $env:MDV_PORT_FILE = "C:\tmp\mdv-port.txt"   # override the single-instance port
 ## Verifying
 
 ```powershell
-cargo test                                                  # 53 unit tests (46 core + 7 app)
+cargo test                                                  # 60 unit tests (46 core + 14 app)
 powershell -ExecutionPolicy Bypass -File scripts\live-test.ps1   # real streaming acceptance run
 ```

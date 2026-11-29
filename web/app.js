@@ -11,6 +11,10 @@
 (function () {
   "use strict";
 
+  // Provided by i18n.js, which is loaded before this file.
+  var T = window.MDV_T;
+  var TF = window.MDV_TF;
+
   const scroller = document.getElementById("scroller");
   const docEl = document.getElementById("doc");
   const tabstrip = document.getElementById("tabstrip");
@@ -47,7 +51,7 @@
   const markInput = () => { lastInput = performance.now(); };
   const post = (obj) => {
     try { window.ipc.postMessage(JSON.stringify(obj)); }
-    catch (e) { console.error("ipc 不可用", e); }
+    catch (e) { console.error("ipc unavailable", e); }
   };
   const basename = (p) => String(p || "").split("/").pop();
 
@@ -59,6 +63,9 @@
     const el = document.createElement("div");
     el.className = "blk";
     el.innerHTML = String(html);
+    const failed = el.querySelector(".mdv-error");
+    if (failed) failed.textContent = T("error.render");
+
     decorate(el);
     return el;
   }
@@ -226,14 +233,14 @@
       if (t.streaming) {
         const dot = document.createElement("span");
         dot.className = "t-dot";
-        dot.title = "正在写入";
+        dot.title = T("tab.streaming");
         el.appendChild(dot);
       }
 
       const close = document.createElement("button");
       close.className = "t-close";
       close.textContent = "×";
-      close.title = "关闭  Ctrl+W";
+      close.title = T("tab.close");
       close.addEventListener("click", (e) => {
         e.stopPropagation();
         post({ cmd: "close", id: t.id });
@@ -270,7 +277,7 @@
   function ageLabel(secs) {
     if (!secs) return "";
     const delta = Date.now() / 1000 - secs;
-    if (delta < 60) return "刚刚";
+    if (delta < 60) return T("inbox.justNow");
     if (delta < 3600) return Math.floor(delta / 60) + "m";
     if (delta < 86400) return Math.floor(delta / 3600) + "h";
     if (delta < 86400 * 30) return Math.floor(delta / 86400) + "d";
@@ -288,7 +295,7 @@
     if (!inboxItems.length) {
       const empty = document.createElement("div");
       empty.className = "empty";
-      empty.textContent = "（这个目录里还没有 .md）";
+      empty.textContent = T("inbox.empty");
       frag.appendChild(empty);
       inboxEl.replaceChildren(frag);
       return;
@@ -336,7 +343,7 @@
     if (!outline.length) {
       const empty = document.createElement("div");
       empty.className = "empty";
-      empty.textContent = "（这份报告没有标题）";
+      empty.textContent = T("outline.empty");
       frag.appendChild(empty);
     }
 
@@ -344,7 +351,7 @@
       const el = document.createElement("div");
       el.className = "o lv" + Math.min(6, Math.max(1, item.level));
       el.textContent = item.text;
-      el.title = item.text + "  第 " + item.line + " 行";
+      el.title = item.text + "  " + TF("outline.lineTip", { n: item.line });
       el.addEventListener("click", () => gotoBlock(item.block));
       frag.appendChild(el);
     });
@@ -440,7 +447,7 @@
     try {
       await window.mermaid.run({ nodes: fresh, suppressErrors: true });
     } catch (e) {
-      console.error("mermaid 渲染失败", e);
+      console.error("mermaid render failed", e);
       fresh.forEach(fallbackMermaid);
       return;
     }
@@ -543,7 +550,7 @@
 
     if (msg.total !== undefined && els.length !== msg.total) {
       // The instruction stream and the DOM disagree: start over rather than continue wrongly
-      console.warn("块数量不一致，请求重载:", els.length, "!=", msg.total);
+      console.warn("block count mismatch, requesting reload:", els.length, "!=", msg.total);
       post({ cmd: "resync" });
       return;
     }
@@ -576,14 +583,14 @@
     const hint = document.createElement("div");
     hint.className = "blk";
     hint.innerHTML =
-      "<h1>没有打开的报告</h1>" +
-      "<p>点右上角「⌕ 打开」或按 <code>Ctrl+P</code> 挑一份。</p>" +
-      "<p>也可以从命令行：<code>mdv 某个.md</code>　<code>mdv 报告目录</code></p>" +
-      "<h2>键位</h2>" +
+      "<h1>" + T("empty.title") + "</h1>" +
+      "<p>" + T("empty.hint") + "</p>" +
+      "<p>" + T("empty.usage") + "</p>" +
+      "<h2>" + T("empty.keys") + "</h2>" +
       "<ul>" +
-      "<li><code>j</code>/<code>k</code> 逐行　<code>d</code>/<code>u</code> 半屏　<code>g</code>/<code>G</code> 首尾</li>" +
-      "<li><code>f</code> 切换跟随　<code>y</code> 复制选区引用</li>" +
-      "<li><code>Ctrl+P</code> 快速打开　<code>Ctrl+B</code> 大纲　<code>Ctrl+W</code> 关标签　<code>Ctrl+Tab</code> 切换</li>" +
+      "<li>" + T("empty.keys1") + "</li>" +
+      "<li>" + T("empty.keys2") + "</li>" +
+      "<li>" + T("empty.keys3") + "</li>" +
       "</ul>";
     docEl.appendChild(hint);
     els = [hint];
@@ -616,7 +623,7 @@
     if (!quickItems.length) {
       const li = document.createElement("li");
       li.className = "none";
-      li.textContent = "没有匹配的 Markdown 文件";
+      li.textContent = T("quick.noMatch");
       frag.appendChild(li);
     }
 
@@ -698,15 +705,24 @@
   window.mdv = {
     tabs: onTabs,
     open(msg) {
-      try { open(msg); } catch (e) { toast("渲染失败: " + e.message); console.error(e); }
+      try { open(msg); } catch (e) { toast(T("toast.renderFailed") + e.message); console.error(e); }
     },
     patch(msg) {
-      try { patch(msg); } catch (e) { toast("增量更新失败: " + e.message); console.error(e); }
+      try { patch(msg); } catch (e) { toast(T("toast.patchFailed") + e.message); console.error(e); }
     },
     outline: renderOutline,
     inbox: renderInbox,
     quick: renderQuick,
     empty,
+
+    // Called by Rust when the language changes: repaint what the static pass
+    // cannot reach, without touching the document or the scroll position.
+    lang(code, pref) {
+      window.MDV_setLang(code, pref);
+      paintInbox();
+      scheduleOutlineSync();
+      if (!docPath) empty();
+    },
     toast,
 
     /// Called by Rust once the mermaid script has been injected
@@ -720,7 +736,7 @@
           fontFamily: "Microsoft YaHei UI, Segoe UI, sans-serif",
         });
       } catch (e) {
-        console.error("mermaid 初始化失败", e);
+        console.error("mermaid init failed", e);
       }
       if (pendingMermaid.length) runMermaid(pendingMermaid.splice(0));
     },
@@ -739,10 +755,10 @@
 
   function copyQuote() {
     const sel = window.getSelection();
-    if (!sel || sel.isCollapsed) { toast("先选中一段文字"); return; }
+    if (!sel || sel.isCollapsed) { toast(T("toast.selectFirst")); return; }
 
     const text = sel.toString().replace(/\s+$/, "");
-    if (!text) { toast("选区是空的"); return; }
+    if (!text) { toast(T("toast.selectionEmpty")); return; }
 
     const blk = nearestBlock(sel.anchorNode);
     const index = blk ? els.indexOf(blk) : -1;
@@ -786,7 +802,7 @@
       case "f":
         setStick(!stick);
         if (stick) scrollToBottom();
-        toast(stick ? "跟随中" : "已暂停跟随");
+        toast(stick ? T("toast.following") : T("toast.paused"));
         break;
       case "y": copyQuote(); return;
       case "Escape":

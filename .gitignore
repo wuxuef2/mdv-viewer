@@ -19,3 +19,7 @@
 
 # 发布打包产物（本地生成，不作为源码提交）
 /dist
+
+# 语言偏好配置的兜底写入位置
+/.mdv-config.json
+/mdv-config.json

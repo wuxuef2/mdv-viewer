@@ -133,7 +133,7 @@ impl Doc {
 fn fallback_title(path: &Path) -> String {
     path.file_stem()
         .and_then(|s| s.to_str())
-        .unwrap_or("untitled")
+        .unwrap_or_default()
         .to_string()
 }
 

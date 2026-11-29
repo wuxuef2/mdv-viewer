@@ -41,7 +41,7 @@ While it is running, `mdv other.md` adds the file to the existing window and exi
 | Binary (release, LTO + strip, mermaid included) | **3.2 MB** |
 | Second launch forwarding | **61 ms**, process count stays at 1 |
 | Resident private memory | **233 MB** (37 in mdv, 196 in WebView2) |
-| Unit tests | **53** |
+| Unit tests | **60** |
 
 Being precise about "lightweight": startup (seconds → milliseconds), disk (400MB → 3MB) and mental load (an IDE → a reader) are an order of magnitude better. Memory is only 2–4x better, because rendering is delegated to Chromium — which is what buys mermaid, Chinese typography and text selection for free.
 

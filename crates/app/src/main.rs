@@ -6,6 +6,7 @@
 //!   3. keep several reports open in tabs, with VS Code muscle memory;
 //!   4. press y on a selection to copy an `@path:lines` quote back to the agent.
 
+mod i18n;
 mod single;
 mod web;
 
@@ -113,7 +114,7 @@ impl App {
                 true
             }
             Err(e) => {
-                eprintln!("无法打开 {}: {e}", path.display());
+                eprintln!("cannot open {}: {e}", path.display());
                 false
             }
         }
@@ -166,8 +167,8 @@ impl App {
 #[command(
     name = "mdv",
     version,
-    about = "面向 agent 工作流的 Markdown 报告阅读器",
-    after_help = "已在运行时，再次执行会把文件交给已开的窗口，不会弹新窗。"
+    about = "A Markdown report viewer built for the agent era",
+    after_help = "If an instance is already running this hands the files to it instead of opening a new window."
 )]
 struct Cli {
     /// Markdown files to open (several allowed); a directory opens its newest report
@@ -176,6 +177,8 @@ struct Cli {
 }
 
 fn main() -> Result<()> {
+    // Resolve the UI language before anything can render.
+    i18n::load();
     let args = Cli::parse().paths;
 
     // Files from the command line that actually exist
@@ -244,7 +247,7 @@ fn main() -> Result<()> {
         if let Err(e) = mdv_core::watch::spawn_debounced(&path, move || {
             let _ = proxy.send_event(UserEvent::Changed(fired.clone()));
         }) {
-            eprintln!("监听失败（仍可阅读，只是不会自动刷新）: {e}");
+            eprintln!("watch failed (reading still works, no auto refresh): {e}");
         }
     }
     app.watched.extend(app.tabs.iter().map(|t| t.doc.path.clone()));
@@ -257,7 +260,7 @@ fn main() -> Result<()> {
     if let Err(e) = mdv_core::watch::spawn_debounced_recursive(&app.root, move || {
         let _ = dir_proxy.send_event(UserEvent::DirChanged);
     }) {
-        eprintln!("收件箱监听失败（仍可快速打开）: {e}");
+        eprintln!("inbox watch failed (quick open still works): {e}");
     }
     app.refresh_inbox();
 
@@ -268,7 +271,7 @@ fn main() -> Result<()> {
     })
     .is_none()
     {
-        eprintln!("单实例转发不可用（每次启动都会开新窗口）");
+        eprintln!("single-instance forwarding unavailable; every launch opens a new window");
     }
 
     let mut clipboard = arboard::Clipboard::new().ok();
@@ -294,7 +297,7 @@ fn main() -> Result<()> {
                 let patch = match app.tabs[idx].doc.reload_from_disk() {
                     Ok(p) => p,
                     Err(e) => {
-                        eprintln!("重载失败 {}: {e}", path.display());
+                        eprintln!("reload failed {}: {e}", path.display());
                         return;
                     }
                 };
@@ -344,13 +347,14 @@ fn main() -> Result<()> {
                 let value: serde_json::Value = match serde_json::from_str(&body) {
                     Ok(v) => v,
                     Err(e) => {
-                        eprintln!("IPC 解析失败: {e}");
+                        eprintln!("bad IPC payload: {e}");
                         return;
                     }
                 };
 
                 match value.get("cmd").and_then(|c| c.as_str()) {
                     Some("ready") => {
+                        push(&webview, &format!("window.mdv.lang({}, {})", js_string(i18n::lang().code()), js_string(i18n::pref().code())));
                         app.refresh_inbox();
                         push(&webview, &inbox_js(&app));
                         push(&webview, &state_js(&app));
@@ -454,10 +458,23 @@ fn main() -> Result<()> {
                                 &webview,
                                 &format!(
                                     "window.mdv.toast({})",
-                                    js_string("图表渲染器解压失败")
+                                    js_string(i18n::t("toast.mermaidFailed"))
                                 ),
                             ),
                         }
+                    }
+
+                    Some("set-lang") => {
+                        let pref = match value.get("value").and_then(|v| v.as_str()) {
+                            Some("auto") => i18n::LangPref::Auto,
+                            Some("zh") => i18n::LangPref::Zh,
+                            Some("en") => i18n::LangPref::En,
+                            Some("cycle") => i18n::pref().next(),
+                            _ => i18n::pref(),
+                        };
+                        let lang = i18n::set_pref(pref);
+                        push(&webview, &format!("window.mdv.lang({}, {})", js_string(lang.code()), js_string(i18n::pref().code())));
+                        window.set_title(&window_title(&app));
                     }
 
                     Some("copy") => {
@@ -467,8 +484,8 @@ fn main() -> Result<()> {
                             .unwrap_or_default()
                             .to_string();
                         let msg = match clipboard.as_mut().map(|c| c.set_text(text)) {
-                            Some(Ok(())) => "已复制引用，粘回给 agent 即可",
-                            _ => "复制失败（剪贴板不可用）",
+                            Some(Ok(())) => i18n::t("toast.copied"),
+                            _ => i18n::t("toast.copyFailed"),
                         };
                         push(&webview, &format!("window.mdv.toast({})", js_string(msg)));
                     }
@@ -499,13 +516,13 @@ fn main() -> Result<()> {
                         };
 
                         let msg = match clipboard.as_mut().map(|c| c.set_text(payload)) {
-                            Some(Ok(())) => "已复制引用，粘回给 agent 即可",
-                            _ => "复制失败（剪贴板不可用）",
+                            Some(Ok(())) => i18n::t("toast.copied"),
+                            _ => i18n::t("toast.copyFailed"),
                         };
                         push(&webview, &format!("window.mdv.toast({})", js_string(msg)));
                     }
 
-                    Some(other) => eprintln!("未知 IPC 命令: {other}"),
+                    Some(other) => eprintln!("unknown IPC command: {other}"),
                     None => {}
                 }
             }
@@ -519,7 +536,7 @@ fn main() -> Result<()> {
 
 fn push(webview: &wry::WebView, js: &str) {
     if let Err(e) = webview.evaluate_script(js) {
-        eprintln!("evaluate_script 失败: {e}");
+        eprintln!("evaluate_script failed: {e}");
     }
 }
 
@@ -614,6 +631,7 @@ fn debug_patch(p: &Patch) {
 
 fn window_title(app: &App) -> String {
     match app.active_doc() {
+        Some(d) if d.title.is_empty() => format!("{} — mdv", i18n::t("title.untitled")),
         Some(d) => format!("{} — mdv", d.title),
         None => String::from("mdv"),
     }
@@ -665,7 +683,7 @@ fn spawn_watch(
     if let Err(e) = mdv_core::watch::spawn_debounced(&key, move || {
         let _ = proxy.send_event(UserEvent::Changed(p.clone()));
     }) {
-        eprintln!("监听失败 {}（仍可阅读，只是不会自动刷新）: {e}", key.display());
+        eprintln!("watch failed {} (reading still works, no auto refresh): {e}", key.display());
         app.watched.remove(&key);
     }
 }
@@ -697,7 +715,7 @@ fn resolve_target(args: &[PathBuf]) -> Option<PathBuf> {
             } else if p.is_dir() {
                 newest_markdown(p)
             } else {
-                eprintln!("路径不存在: {}", p.display());
+                eprintln!("no such path: {}", p.display());
                 None
             }
         }

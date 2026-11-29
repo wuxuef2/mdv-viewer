@@ -1,0 +1,6 @@
+{
+  "crates/app/src/main.rs": {
+    "                        push(&webview, &format!(\"window.mdv.lang({})\", js_string(i18n::lang().code())));": "                        push(&webview, &format!(\"window.mdv.lang({}, {})\", js_string(i18n::lang().code()), js_string(i18n::pref().code())));",
+    "                        push(&webview, &format!(\"window.mdv.lang({})\", js_string(lang.code())));": "                        push(&webview, &format!(\"window.mdv.lang({}, {})\", js_string(lang.code()), js_string(i18n::pref().code())));"
+  }
+}

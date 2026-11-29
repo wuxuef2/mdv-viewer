@@ -20,3 +20,5 @@ arboard = "3"
 # 纯 Rust 后端（默认 rust_backend），不引入 C 依赖
 flate2 = "1"
 clap = { version = "4", features = ["derive"] }
+# Detects the system locale for the "auto" UI language setting.
+sys-locale = "0.3"

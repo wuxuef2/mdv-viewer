@@ -268,7 +268,7 @@ fn render_node<'a>(node: Node<'a>, opts: &Options<'static>) -> String {
         (),
     ) {
         Ok(()) => out,
-        Err(_) => String::from("<p class=\"mdv-error\">（此块渲染失败）</p>"),
+        Err(_) => String::from("<p class=\"mdv-error\"></p>"),
     }
 }
 

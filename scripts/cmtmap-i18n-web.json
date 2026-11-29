@@ -1,0 +1,29 @@
+{
+  "web/app.js": {
+    "  \"use strict\";": "  \"use strict\";\n\n  // Provided by i18n.js, which is loaded before this file.\n  var T = window.MDV_T;\n  var TF = window.MDV_TF;",
+    "    decorate(el);": "    const failed = el.querySelector(\".mdv-error\");\n    if (failed) failed.textContent = T(\"error.render\");\n\n    decorate(el);",
+    "        dot.title = \"正在写入\";": "        dot.title = T(\"tab.streaming\");",
+    "      close.title = \"关闭  Ctrl+W\";": "      close.title = T(\"tab.close\");",
+    "    if (delta < 60) return \"刚刚\";": "    if (delta < 60) return T(\"inbox.justNow\");",
+    "      empty.textContent = \"（这个目录里还没有 .md）\";": "      empty.textContent = T(\"inbox.empty\");",
+    "      empty.textContent = \"（这份报告没有标题）\";": "      empty.textContent = T(\"outline.empty\");",
+    "      el.title = item.text + \"  第 \" + item.line + \" 行\";": "      el.title = item.text + \"  \" + TF(\"outline.lineTip\", { n: item.line });",
+    "      li.textContent = \"没有匹配的 Markdown 文件\";": "      li.textContent = T(\"quick.noMatch\");",
+    "    if (!sel || sel.isCollapsed) { toast(\"先选中一段文字\"); return; }": "    if (!sel || sel.isCollapsed) { toast(T(\"toast.selectFirst\")); return; }",
+    "    if (!text) { toast(\"选区是空的\"); return; }": "    if (!text) { toast(T(\"toast.selectionEmpty\")); return; }",
+    "        toast(stick ? \"跟随中\" : \"已暂停跟随\");": "        toast(stick ? T(\"toast.following\") : T(\"toast.paused\"));",
+    "      try { open(msg); } catch (e) { toast(\"渲染失败: \" + e.message); console.error(e); }": "      try { open(msg); } catch (e) { toast(T(\"toast.renderFailed\") + e.message); console.error(e); }",
+    "      try { patch(msg); } catch (e) { toast(\"增量更新失败: \" + e.message); console.error(e); }": "      try { patch(msg); } catch (e) { toast(T(\"toast.patchFailed\") + e.message); console.error(e); }",
+    "      \"<h1>没有打开的报告</h1>\" +": "      \"<h1>\" + T(\"empty.title\") + \"</h1>\" +",
+    "      \"<p>点右上角「⌕ 打开」或按 <code>Ctrl+P</code> 挑一份。</p>\" +": "      \"<p>\" + T(\"empty.hint\") + \"</p>\" +",
+    "      \"<p>也可以从命令行：<code>mdv 某个.md</code>　<code>mdv 报告目录</code></p>\" +": "      \"<p>\" + T(\"empty.usage\") + \"</p>\" +",
+    "      \"<h2>键位</h2>\" +": "      \"<h2>\" + T(\"empty.keys\") + \"</h2>\" +",
+    "      \"<li><code>j</code>/<code>k</code> 逐行　<code>d</code>/<code>u</code> 半屏　<code>g</code>/<code>G</code> 首尾</li>\" +": "      \"<li>\" + T(\"empty.keys1\") + \"</li>\" +",
+    "      \"<li><code>f</code> 切换跟随　<code>y</code> 复制选区引用</li>\" +": "      \"<li>\" + T(\"empty.keys2\") + \"</li>\" +",
+    "      \"<li><code>Ctrl+P</code> 快速打开　<code>Ctrl+B</code> 大纲　<code>Ctrl+W</code> 关标签　<code>Ctrl+Tab</code> 切换</li>\";": "      \"<li>\" + T(\"empty.keys3\") + \"</li>\";",
+    "    empty,": "    empty,\n\n    // Called by Rust when the language changes: repaint what the static pass\n    // cannot reach, without touching the document or the scroll position.\n    lang(code, pref) {\n      window.MDV_setLang(code, pref);\n      paintInbox();\n      scheduleOutlineSync();\n      if (!docPath) empty();\n    },"
+  },
+  "crates/core/src/block.rs": {
+    "        Err(_) => String::from(\"<p class=\\\"mdv-error\\\">（此块渲染失败）</p>\"),": "        Err(_) => String::from(\"<p class=\\\"mdv-error\\\"></p>\"),"
+  }
+}

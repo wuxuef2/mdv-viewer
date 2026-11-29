@@ -21,6 +21,11 @@ A Markdown report viewer in Rust, built for the "code is no longer hand-written,
 - mermaid flowcharts and sequence diagrams rendered inline, degrading to source on syntax errors.
 - Full GFM (tables, task lists, footnotes, autolinks) plus Chinese typography (no `justify`, no punctuation at line starts).
 
+### Interface
+
+- UI language setting (`auto` / `中文` / `EN`) in the toolbar, persisted across restarts. `auto` follows the system locale; an explicit choice wins; `MDV_LANG` overrides detection.
+- The whole interface is bilingual. Switching language repaints the chrome without touching the document, the scroll position or any open tab.
+
 ### Workflow
 
 - **Single-instance forwarding**: `mdv report.md` pushes the file into the open window (61ms measured) instead of opening another.
@@ -35,7 +40,7 @@ A Markdown report viewer in Rust, built for the "code is no longer hand-written,
 | Binary (release, mermaid included) | 3.2 MB |
 | Second launch forwarding | 61 ms, process count stays at 1 |
 | Resident private memory | 233 MB (37 + 196 in WebView2) |
-| Unit tests | 53 |
+| Unit tests | 60 |
 
 ### Known limitations
 

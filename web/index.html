@@ -10,16 +10,17 @@
   <header id="tabs">
     <div id="tabstrip" role="tablist"></div>
     <div id="tabtools">
-      <button id="btn-quick" title="快速打开  Ctrl+P">⌕ 打开</button>
-      <button id="btn-side" title="大纲  Ctrl+B">☰ 大纲</button>
+      <button id="btn-quick" data-i18n="btn.quickTitle" data-i18n-attr="title"><span data-i18n="btn.quick">⌕ 打开</span></button>
+      <button id="btn-side" data-i18n="btn.sideTitle" data-i18n-attr="title"><span data-i18n="btn.side">☰ 大纲</span></button>
+      <button id="btn-lang" class="on">中文</button>
     </div>
   </header>
 
   <div id="body">
     <aside id="side">
-      <div class="side-head">收件箱</div>
+      <div class="side-head" data-i18n="side.inbox">收件箱</div>
       <nav id="inbox"></nav>
-      <div class="side-head">大纲</div>
+      <div class="side-head" data-i18n="side.outline">大纲</div>
       <nav id="outline"></nav>
     </aside>
 
@@ -32,16 +33,18 @@
     </main>
   </div>
 
-  <button id="jump" hidden>↓ <span id="jumpN">0</span> 条更新</button>
+  <button id="jump" hidden>↓ <span id="jumpN">0</span> <span data-i18n="jump.suffix">条更新</span></button>
 
   <div id="quick" hidden>
     <input id="quick-input" type="text" autocomplete="off" spellcheck="false"
+           data-i18n="quick.placeholder" data-i18n-attr="placeholder"
            placeholder="输入文件名或路径筛选…（↑↓ 选择，Enter 打开，Esc 关闭）">
     <ul id="quick-list"></ul>
   </div>
 
   <div id="toast" hidden></div>
 
+<script>//{{I18N}}</script>
 <script>//{{JS}}</script>
 </body>
 </html>

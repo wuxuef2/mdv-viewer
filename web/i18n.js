@@ -1,0 +1,162 @@
+/* mdv UI strings and the language switch.
+ *
+ * Loaded as its own <script> before app.js, so everything here is a plain global
+ * that app.js can call without a module system. The dictionary is duplicated in
+ * Rust (crates/app/src/i18n.rs) for the handful of strings Rust emits; see
+ * AGENTS.md for why there is no shared resource file.
+ */
+(function () {
+  "use strict";
+
+  var I18N = {
+    zh: {
+      "btn.quick": "⌕ 打开",
+      "btn.quickTitle": "快速打开  Ctrl+P",
+      "btn.side": "☰ 大纲",
+      "btn.sideTitle": "大纲  Ctrl+B",
+      "btn.langTitle": "界面语言（自动 → 中文 → English）",
+
+      "side.inbox": "收件箱",
+      "side.outline": "大纲",
+
+      "jump.suffix": "条更新",
+
+      "quick.placeholder": "输入文件名或路径筛选…（↑↓ 选择，Enter 打开，Esc 关闭）",
+      "quick.noMatch": "没有匹配的 Markdown 文件",
+
+      "inbox.empty": "（这个目录里还没有 .md）",
+      "inbox.justNow": "刚刚",
+      "outline.empty": "（这份报告没有标题）",
+      "outline.lineTip": "第 {n} 行",
+
+      "tab.streaming": "正在写入",
+      "tab.close": "关闭  Ctrl+W",
+
+      "toast.selectFirst": "先选中一段文字",
+      "toast.selectionEmpty": "选区是空的",
+      "toast.following": "跟随中",
+      "toast.paused": "已暂停跟随",
+      "toast.renderFailed": "渲染失败: ",
+      "toast.patchFailed": "增量更新失败: ",
+
+      "error.render": "（此块渲染失败）",
+
+      "empty.title": "没有打开的报告",
+      "empty.hint": "点右上角「⌕ 打开」或按 Ctrl+P 挑一份。",
+      "empty.usage": "也可以从命令行：mdv 某个.md 或 mdv 报告目录",
+      "empty.keys": "键位",
+      "empty.keys1": "j / k 逐行　d / u 半屏　g / G 首尾",
+      "empty.keys2": "f 切换跟随　y 复制选区引用",
+      "empty.keys3": "Ctrl+P 快速打开　Ctrl+B 大纲　Ctrl+W 关标签　Ctrl+Tab 切换",
+
+      "lang.auto": "自动",
+      "lang.zh": "中文",
+      "lang.en": "EN"
+    },
+
+    en: {
+      "btn.quick": "⌕ Open",
+      "btn.quickTitle": "Quick open  Ctrl+P",
+      "btn.side": "☰ Outline",
+      "btn.sideTitle": "Outline  Ctrl+B",
+      "btn.langTitle": "UI language (auto → Chinese → English)",
+
+      "side.inbox": "Inbox",
+      "side.outline": "Outline",
+
+      "jump.suffix": "updates",
+
+      "quick.placeholder": "Filter by file name or path… (↑↓ to select, Enter to open, Esc to close)",
+      "quick.noMatch": "No matching Markdown files",
+
+      "inbox.empty": "(no .md files in this directory yet)",
+      "inbox.justNow": "just now",
+      "outline.empty": "(this report has no headings)",
+      "outline.lineTip": "line {n}",
+
+      "tab.streaming": "still being written",
+      "tab.close": "Close  Ctrl+W",
+
+      "toast.selectFirst": "Select some text first",
+      "toast.selectionEmpty": "The selection is empty",
+      "toast.following": "Following",
+      "toast.paused": "Follow paused",
+      "toast.renderFailed": "Render failed: ",
+      "toast.patchFailed": "Incremental update failed: ",
+
+      "error.render": "(this block failed to render)",
+
+      "empty.title": "No report open",
+      "empty.hint": "Click “⌕ Open” in the top right, or press Ctrl+P.",
+      "empty.usage": "From a terminal: mdv some-report.md, or mdv some-directory",
+      "empty.keys": "Keys",
+      "empty.keys1": "j / k line　d / u half page　g / G top and bottom",
+      "empty.keys2": "f toggle follow　y copy selection as a quote",
+      "empty.keys3": "Ctrl+P quick open　Ctrl+B outline　Ctrl+W close tab　Ctrl+Tab cycle",
+
+      "lang.auto": "Auto",
+      "lang.zh": "中文",
+      "lang.en": "EN"
+    }
+  };
+
+  var code = "zh";
+  var pref = "auto";
+
+  /** Translate a key. Unknown keys come back verbatim so gaps are visible. */
+  function T(key) {
+    var table = I18N[code] || I18N.zh;
+    var value = table[key];
+    return value === undefined ? key : value;
+  }
+
+  /** T with {name} placeholders filled in. */
+  function TF(key, vars) {
+    return T(key).replace(/\{(\w+)\}/g, function (_, name) {
+      return vars && vars[name] !== undefined ? vars[name] : "{" + name + "}";
+    });
+  }
+
+  /** Apply the current language to every static element carrying data-i18n. */
+  function paintStatic() {
+    document.querySelectorAll("[data-i18n]").forEach(function (el) {
+      var key = el.getAttribute("data-i18n");
+      var attr = el.getAttribute("data-i18n-attr");
+      if (attr) el.setAttribute(attr, T(key));
+      else el.textContent = T(key);
+    });
+
+    var btn = document.getElementById("btn-lang");
+    if (btn) {
+      btn.textContent = T("lang." + pref);
+      btn.title = T("btn.langTitle");
+      btn.classList.toggle("on", pref !== "auto");
+    }
+  }
+
+  /**
+   * Switch language. `nextCode` is "zh" or "en"; `nextPref` is auto/zh/en and
+   * only drives the button label.
+   */
+  function setLang(nextCode, nextPref) {
+    if (nextCode === "zh" || nextCode === "en") code = nextCode;
+    if (nextPref) pref = nextPref;
+    paintStatic();
+    document.documentElement.lang = code === "zh" ? "zh-CN" : "en";
+  }
+
+  // Expose the few things app.js needs; the rest stays private.
+  window.MDV_T = T;
+  window.MDV_TF = TF;
+  window.MDV_setLang = setLang;
+  window.MDV_paintStatic = paintStatic;
+
+  document.addEventListener("DOMContentLoaded", function () {
+    var btn = document.getElementById("btn-lang");
+    if (!btn) return;
+    btn.addEventListener("click", function () {
+      window.ipc.postMessage(JSON.stringify({ cmd: "set-lang", value: "cycle" }));
+    });
+    paintStatic();
+  });
+})();

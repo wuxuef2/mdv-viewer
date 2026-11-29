@@ -11,11 +11,13 @@
 | 代码注释（`.rs`、`.js`、`.css`、`.py`、`.ps1`） | **英文** | 仓库公开，面向贡献者 |
 | 提交信息 | **英文** | 同上，也让 `git log` 风格统一 |
 | 说明文档（`*.md`） | **英文为主 + `*.zh-CN.md` 配对** | 见下 |
-| 界面文案（标题、toast、CLI help、空状态） | **中文** | 界面就是中文的 |
+| 界面文案 | **中英双语，缺一不可** | `web/i18n.js`（前端）与 `crates/app/src/i18n.rs`（Rust） |
 | 测试数据（`"# 标题…"`、CJK 断言） | **中文** | 它们的存在就是为了验证 CJK 处理 |
-| 构建/开发者警告（`cargo:warning=…`） | **英文** | 给开发者看，不是给终端用户 |
+| 开发者诊断（`eprintln!`、`console.error`、`--help`） | **英文** | 给开发者看，不是给终端用户 |
 
-不要把界面文案或测试数据"顺手"翻成英文，也不要把英文注释翻回中文。上面中间四行是**刻意**的。
+不要把测试数据"顺手"翻成英文，也不要让界面文案缺一种语言。上面中间两行是**刻意**的。
+
+**两份字典必须同步**：新增一条用户可见文案，就要同时加进 `web/i18n.js` 的 zh 与 en；如果是 Rust 自己输出的，还要加进 `crates/app/src/i18n.rs` 的 `t()`。缺键时界面会显示键名本身——这是故意的，让缺口看得见，而不是静默空白。
 
 ## 提交信息
 
@@ -49,7 +51,7 @@ docs/RELEASE-*.md    docs/RELEASE-*.zh-CN.md
 ## 改完怎么验
 
 ```powershell
-cargo test                                                    # 53 个单元测试
+cargo test                                                    # 60 个单元测试（core 46 + app 14）
 node --check web/app.js                                       # 只查语法，无打包步骤
 powershell -ExecutionPolicy Bypass -File scripts\live-test.ps1  # 流式渲染验收
 cargo build --release                                         # 顺带验证 rc.exe 生成图标
