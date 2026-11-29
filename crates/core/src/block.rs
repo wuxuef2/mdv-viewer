@@ -1,24 +1,24 @@
-//! 把 Markdown 切成「顶层块」，每块独立渲染成 HTML。
+//! Split Markdown into top-level blocks and render each one to HTML independently.
 //!
-//! 为什么要自己切块而不是 `markdown_to_html` 一把梭：
-//!   1. 需要每块的源码行号（`sourcepos`）→ 引用回注要定位到行；
-//!   2. 需要块级 diff → 只替换变化的 DOM 节点，滚动才不跳；
-//!   3. 需要按块类型做特殊处理（mermaid、代码语言角标）；
-//!   4. 需要提取大纲给侧边栏导航用。
+//! Why split by hand instead of calling `markdown_to_html` once:
+//!   1. we need each block's source lines (`sourcepos`) to cite them precisely;
+//!   2. we need block diffs, so only changed nodes are replaced and the scroll stays put;
+//!   3. some kinds need special handling (mermaid, the language badge on code);
+//!   4. we need an outline for the sidebar.
 
 use comrak::nodes::NodeValue;
 use comrak::{parse_document, Arena, Node, Options};
 use serde::Serialize;
 use xxhash_rust::xxh3::xxh3_64;
 
-/// 块类型。只关心需要特殊对待的几种，其余归 `Other`。
+/// What kind of block this is. Only kinds needing special treatment are listed; the rest are `Other`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BlockKind {
-    /// 一级标题（用于收件箱列表的标题）
+    /// A level-1 heading (used as the title in the inbox)
     Heading1,
     Heading,
     Paragraph,
-    /// 普通围栏代码块
+    /// A plain fenced code block
     Code,
     /// ```mermaid
     Mermaid,
@@ -29,30 +29,30 @@ pub enum BlockKind {
     Other,
 }
 
-/// 一个已渲染的顶层块。
+/// A rendered top-level block.
 #[derive(Debug, Clone)]
 pub struct Block {
-    /// 块的 HTML（纯内容，前端负责套 `.blk` 外壳）
+    /// The block's HTML (content only; the frontend wraps it in a `.blk` shell)
     pub html: String,
-    /// 内容指纹，用于 diff。**不含行号**，行号变化不应触发重渲染。
+    /// Content fingerprint for the diff. **Line numbers excluded**: shifting them must not cause a re-render.
     pub hash: u64,
     pub kind: BlockKind,
-    /// 1-based，源码起止行。生成引用时才用，不进 HTML。
+    /// 1-based source line range. Used only when building a quote, never part of the HTML.
     pub line_start: u32,
     pub line_end: u32,
-    /// 容器块拆出来的子项（目前只有列表）。有它才能做块内的二级 diff：
-    /// agent 往列表里追加一条时，只插入一个 `<li>`，而不是整块重渲染。
+    /// Child items of a container block (lists only for now). These enable the second-level diff:
+    /// appending a bullet inserts one `<li>` instead of re-rendering the whole list.
     pub items: Option<ListItems>,
 }
 
-/// 容器块的一个子项。
+/// One child item of a container block.
 #[derive(Debug, Clone)]
 pub struct Child {
     pub hash: u64,
     pub html: String,
 }
 
-/// 列表块拆成「前缀 + 若干 <li> + 后缀」，便于按项做增量更新。
+/// A list block split into prefix + items + suffix, so items can be updated incrementally.
 #[derive(Debug, Clone)]
 pub struct ListItems {
     pub prefix: String,
@@ -61,7 +61,7 @@ pub struct ListItems {
 }
 
 impl ListItems {
-    /// 把子项重新拼回完整 HTML（必须与拆分前逐字节相同）。
+    /// Reassemble the full HTML. Must be byte-identical to what was split.
     pub fn join(&self) -> String {
         let mut s = String::with_capacity(self.prefix.len() + self.suffix.len() + 64);
         s.push_str(&self.prefix);
@@ -73,11 +73,11 @@ impl ListItems {
     }
 }
 
-/// 把列表 HTML 按顶层 `<li>` 切开。
+/// Split list HTML at top-level `<li>` boundaries.
 ///
-/// 只在深度 0 处切分：嵌套列表的 `<li>` 在更深的层级，不会误切。
-/// comrak 输出的 `<li>` 是干净的（文本内容已转义，代码块里的 `<li` 也是转义的），
-/// 所以这个扫描是安全的。
+/// Only splits at depth 0: nested `<li>` elements live deeper and are left alone.
+/// comrak emits clean `<li>` tags (text is escaped, and so is `<li` inside code blocks),
+/// which makes this scan safe.
 pub fn split_list_items(html: &str) -> Option<ListItems> {
     let bytes = html.as_bytes();
     let first = find_byte_seq(bytes, 0, b"<li")?;
@@ -93,7 +93,7 @@ pub fn split_list_items(html: &str) -> Option<ListItems> {
             depth -= 1;
             i += 5;
             if depth == 0 {
-                // 把紧随其后的换行一起收进条目，保证 join() 能逐字节还原
+                // Swallow the following newline so join() reproduces the original bytes.
                 if bytes.get(i) == Some(&b'\n') {
                     i += 1;
                 }
@@ -135,56 +135,56 @@ fn find_byte_seq(hay: &[u8], from: usize, needle: &[u8]) -> Option<usize> {
     (from..hay.len()).find(|&i| hay[i..].starts_with(needle))
 }
 
-/// 侧边栏导航的一项。
+/// One entry in the sidebar outline.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct OutlineItem {
-    /// 标题级别 1..6
+    /// Heading level, 1..6
     pub level: u8,
     pub text: String,
-    /// 源码行号
+    /// Source line number
     pub line: u32,
-    /// 对应的块下标（前端据此滚动）
+    /// Index of the matching block (the frontend scrolls to it)
     pub block: usize,
 }
 
-/// 一次解析的完整结果。
+/// Everything one parse produces.
 #[derive(Debug, Clone)]
 pub struct Parsed {
     pub blocks: Vec<Block>,
-    /// 第一个一级标题的文字，用作标题
+    /// Text of the first level-1 heading, used as the document title
     pub title: Option<String>,
-    /// 源码末尾没有换行 → 认为 agent 还在写，最后一块标记为「草稿」
+    /// No trailing newline means the agent is still writing, so the last block is a draft
     pub tail_draft: bool,
-    /// 标题大纲，按文档顺序
+    /// Heading outline, in document order
     pub outline: Vec<OutlineItem>,
 }
 
-/// comrak 解析选项。GFM 全开 + 针对中文报告的几项关键开关。
+/// comrak options: all of GFM, plus a few switches that matter for Chinese reports.
 pub fn options() -> Options<'static> {
     let mut o = Options::default();
 
-    // 技术报告里最常用的一批 GFM 扩展
+    // The GFM extensions technical reports actually use
     o.extension.table = true;
     o.extension.tasklist = true;
     o.extension.strikethrough = true;
     o.extension.autolink = true;
     o.extension.footnotes = true;
     o.extension.description_lists = true;
-    o.extension.alerts = true; // GitHub 风格 > [!NOTE]
+    o.extension.alerts = true; // GitHub-style > [!NOTE]
     o.extension.math_dollars = true; // $x$ / $$x$$
     o.extension.math_code = true; // `$x$`
 
-    // 中文排版关键项：不做 CJK 友好强调处理的话，
-    // 「中文**加粗**中文」这类写法在某些版本上会被吃掉边界。
+    // Critical for Chinese typography: without CJK-friendly emphasis handling,
+    // text like CJK**bold**CJK loses its emphasis boundary in some versions.
     o.extension.cjk_friendly_emphasis = true;
 
-    // 不要 smart（把 -- 变成破折号、引号变弯引号），会破坏报告里的命令行文本
+    // No smart punctuation (-- to em dash, straight to curly quotes): it corrupts command lines.
     o.parse.smart = false;
 
     o
 }
 
-/// 解析整篇 Markdown，切成顶层块。
+/// Parse a whole Markdown document into top-level blocks.
 pub fn parse(src: &str) -> Parsed {
     let opts = options();
     let arena = Arena::new();
@@ -225,8 +225,8 @@ pub fn parse(src: &str) -> Parsed {
         }
 
         let inner = render_node(node, &opts);
-        // 指纹只针对**内容**：行号是位置信息，不能进哈希，
-        // 否则删掉一段就会让后面所有块的哈希失效、整篇重渲染。
+        // The fingerprint covers **content only**. Line numbers are positional metadata and must not
+        // enter the hash, or deleting one section invalidates every block below and re-renders everything.
         let hash = xxh3_64(inner.as_bytes());
 
         blocks.push(Block {
@@ -251,11 +251,11 @@ pub fn parse(src: &str) -> Parsed {
     }
 }
 
-/// 渲染单个节点为 HTML。
+/// Render a single node to HTML.
 ///
-/// 关键点：`format_document_with_formatter` 的遍历器会把**传入的根节点本身**
-/// 交给 formatter，所以可以直接把任意顶层子节点当根渲染，
-/// 既不用重新解析，也不会丢掉文档级的引用/脚注定义。
+/// The trick: the walker inside `format_document_with_formatter` hands the **root you passed**
+/// to the formatter, so any top-level child can serve as a root directly:
+/// no re-parsing, and document-level link or footnote definitions stay resolvable.
 fn render_node<'a>(node: Node<'a>, opts: &Options<'static>) -> String {
     let mut out = String::new();
     let plugins = comrak::options::Plugins::default();
@@ -299,7 +299,7 @@ fn kind_of(v: &NodeValue) -> BlockKind {
     }
 }
 
-/// 收集一个节点子树里的纯文本（用于取标题和大纲）。
+/// Collect plain text from a subtree (used for the title and the outline).
 fn text_of(node: Node<'_>) -> String {
     let mut s = String::new();
     for n in node.descendants() {
@@ -321,7 +321,7 @@ mod tests {
     fn splits_top_level_blocks() {
         let src = "# 标题\n\n第一段\n\n- a\n- b\n\n```rust\nfn main(){}\n```\n";
         let p = parse(src);
-        assert_eq!(p.blocks.len(), 4, "标题/段落/列表/代码 共 4 块");
+        assert_eq!(p.blocks.len(), 4, "heading / paragraph / list / code = 4 blocks");
         assert_eq!(p.blocks[0].kind, BlockKind::Heading1);
         assert_eq!(p.blocks[3].kind, BlockKind::Code);
         assert_eq!(p.title.as_deref(), Some("标题"));
@@ -333,7 +333,7 @@ mod tests {
         let src = "# 标题\n\n第一段\n\n```rust\nfn main(){}\n```\n";
         let p = parse(src);
         assert_eq!(p.blocks[0].line_start, 1);
-        assert_eq!(p.blocks[2].line_start, 5, "代码块从第 5 行开始");
+        assert_eq!(p.blocks[2].line_start, 5, "the code block starts on line 5");
         assert_eq!(p.blocks[2].line_end, 7);
     }
 
@@ -384,7 +384,7 @@ mod tests {
         assert_eq!(p.outline[0].block, 0);
         assert_eq!(p.outline[1].level, 2);
         assert_eq!(p.outline[1].text, "一节");
-        assert_eq!(p.outline[1].block, 2, "正文是一块，所以一节在第 3 块");
+        assert_eq!(p.outline[1].block, 2, "the body is one block, so section one is block 3");
         assert_eq!(p.outline[2].level, 3);
         assert_eq!(p.outline[3].text, "二节");
     }
@@ -404,16 +404,16 @@ mod tests {
     #[test]
     fn list_items_split_and_rejoin_exactly() {
         let p = parse("- a\n\n- b\n\n- c\n");
-        let items = p.blocks[0].items.as_ref().expect("列表块应可拆分");
+        let items = p.blocks[0].items.as_ref().expect("a list block should be splittable");
         assert_eq!(items.items.len(), 3);
-        assert_eq!(items.join(), p.blocks[0].html, "拆了必须能原样拼回去");
+        assert_eq!(items.join(), p.blocks[0].html, "splitting must round-trip exactly");
     }
 
     #[test]
     fn nested_lists_stay_inside_one_item() {
         let p = parse("- 外层\n  - 内层 a\n  - 内层 b\n");
         let items = p.blocks[0].items.as_ref().unwrap();
-        assert_eq!(items.items.len(), 1, "嵌套列表属于外层那一个 <li>");
+        assert_eq!(items.items.len(), 1, "a nested list belongs to the outer <li>");
         assert_eq!(items.join(), p.blocks[0].html);
     }
 
@@ -422,7 +422,7 @@ mod tests {
         let p = parse("3. a\n4. b\n");
         let items = p.blocks[0].items.as_ref().unwrap();
         assert_eq!(items.items.len(), 2);
-        assert!(items.prefix.contains("<ol"), "前缀应保留有序列表的 start");
+        assert!(items.prefix.contains("<ol"), "the prefix must keep the ordered-list start");
         assert_eq!(items.join(), p.blocks[0].html);
     }
 

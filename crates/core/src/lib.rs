@@ -1,7 +1,7 @@
-//! mdv 的纯逻辑内核。没有任何 UI / 窗口依赖，可以被单元测试直接驱动。
+//! The pure-logic core of mdv. No UI or window dependencies, so unit tests drive it directly.
 //!
-//! 分工：本 crate 负责「Markdown → 块 → HTML → 指令序列」，
-//! 前端只负责「把指令贴进 DOM」和「保持滚动位置」。
+//! Division of labour: this crate turns Markdown into blocks, HTML and patch
+//! instructions; the frontend only applies them to the DOM and keeps the scroll position.
 
 pub mod block;
 pub mod doc;

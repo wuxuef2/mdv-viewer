@@ -1,14 +1,14 @@
-//! 引用回注：把「读到的这一段」变成 agent 能精确定位的补丁指令。
+//! Quote back-reference: turn "this paragraph I just read" into something an agent can locate exactly.
 //!
-//! 输出形如：
+//! Output looks like:
 //! ```text
 //! @reports/audit.md:142-158
-//! > 选中第一行
-//! > 选中第二行
+//! > first selected line
+//! > second selected line
 //! ```
-//! agent 侧不需要你复述上下文，行号已经足够。
+//! The agent does not need you to restate context; the line numbers are enough.
 
-/// 生成引用块。
+/// Build the quote block.
 pub fn build(path_display: &str, line_start: u32, line_end: u32, text: &str) -> String {
     let span = if line_start == line_end {
         format!("{line_start}")
@@ -29,7 +29,7 @@ pub fn build(path_display: &str, line_start: u32, line_end: u32, text: &str) -> 
         out.push('\n');
     }
 
-    // 去掉最后一个多余换行，方便直接粘进对话
+    // Drop the trailing newline so it pastes straight into a conversation
     if out.ends_with('\n') {
         out.pop();
     }

@@ -1,4 +1,4 @@
-//! 文档状态机：持有当前块序列，负责「文件变了 → 算出一条 Patch」。
+//! Document state machine: holds the current blocks and turns "file changed" into a Patch.
 
 use crate::block::{self, Block, OutlineItem};
 use crate::patch::Patch;
@@ -9,12 +9,12 @@ pub struct Doc {
     pub path: PathBuf,
     pub rev: u64,
     pub blocks: Vec<Block>,
-    /// 标题大纲，随内容更新
+    /// Heading outline, updated with the content
     pub outline: Vec<OutlineItem>,
     pub title: String,
-    /// 末尾是否处于「正在写入」状态（源码还没以换行结尾）
+    /// Whether the tail is still being written (source does not end with a newline)
     pub tail_draft: bool,
-    /// 上次读到的字节数，用于快速判断「根本没变」
+    /// Byte count from the last read, for a fast "nothing changed" check
     pub last_len: u64,
     pub last_mtime: Option<SystemTime>,
 }
@@ -44,24 +44,24 @@ impl Doc {
         }
     }
 
-    /// 从磁盘重读。内容没实质变化时返回 `None`（这是最热路径，尽量少做事）。
+    /// Reread from disk. Returns `None` when nothing really changed (hottest path: do as little as possible).
     pub fn reload_from_disk(&mut self) -> std::io::Result<Option<Patch>> {
         let meta = std::fs::metadata(&self.path)?;
         let mtime = meta.modified().ok();
 
-        // 文件大小和 mtime 都没动 → 直接返回，连读都不读
-        // 注意：mtime 精度在某些文件系统上很粗，所以只在两者都相同才跳过
+        // Same size and mtime: return without even reading
+        // Note: mtime resolution is coarse on some filesystems, so both must match to skip
         if meta.len() == self.last_len && mtime == self.last_mtime && self.last_mtime.is_some() {
             return Ok(None);
         }
 
-        // 按字节读，再按 UTF-8 边界处理：读失败（例如正被截断）时留待下次
+        // Read bytes and handle UTF-8 boundaries; a failed read (file being truncated) waits for next time
         let bytes = std::fs::read(&self.path)?;
         let src = match String::from_utf8(bytes) {
             Ok(s) => s,
             Err(e) => {
-                // 极少数情况下会读到半个多字节字符（文件正在被写），
-                // 用 lossy 兜底：宁可显示一个替换符，也不要丢整篇
+                // Rarely we land mid-character (the file is being written),
+                // so fall back to lossy decoding: one replacement char beats losing the document
                 String::from_utf8_lossy(e.as_bytes()).into_owned()
             }
         };
@@ -72,7 +72,7 @@ impl Doc {
         Ok(self.apply_src(&src))
     }
 
-    /// 把一份新的源码合入状态，产出 Patch（无变化则 None）。
+    /// Merge new source into the state and produce a Patch (`None` when nothing changed).
     pub fn apply_src(&mut self, src: &str) -> Option<Patch> {
         let parsed = block::parse(src);
 
@@ -87,7 +87,7 @@ impl Doc {
             if self.tail_draft == parsed.tail_draft {
                 return None;
             }
-            // 只有「草稿状态」变了（比如末尾补了个换行），指令为空，前端只翻个 class
+            // Only the draft flag changed (a newline was added at the end): no ops, the frontend flips a class
             self.tail_draft = parsed.tail_draft;
             return Some(Patch {
                 rev: self.rev,
@@ -99,7 +99,7 @@ impl Doc {
         }
 
         let ops = crate::patch::diff(&self.blocks, &parsed.blocks);
-        // 大纲只在真的变了时下发，避免每帧重传几十个标题
+        // Send the outline only when it changed, instead of retransmitting dozens of headings per frame
         let outline = if self.outline != parsed.outline {
             Some(parsed.outline.clone())
         } else {
@@ -124,7 +124,7 @@ impl Doc {
         })
     }
 
-    /// 当前文档的完整载荷（给前端做整篇渲染）。
+    /// Full payload of the document, for a complete render on the frontend.
     pub fn blocks_html(&self) -> Vec<&str> {
         self.blocks.iter().map(|b| b.html.as_str()).collect()
     }
@@ -133,7 +133,7 @@ impl Doc {
 fn fallback_title(path: &Path) -> String {
     path.file_stem()
         .and_then(|s| s.to_str())
-        .unwrap_or("未命名")
+        .unwrap_or("untitled")
         .to_string()
 }
 
@@ -162,8 +162,8 @@ mod tests {
         assert!(d.tail_draft);
         let p = d.apply_src("# a\n\n正在写\n").expect("draft flag changes");
         assert!(!p.tail_draft);
-        assert!(p.ops.is_empty(), "内容未变，只翻转草稿状态");
-        assert_eq!(p.rev, 0, "内容没变就不该涨版本号");
+        assert!(p.ops.is_empty(), "content unchanged; only the draft flag flipped");
+        assert_eq!(p.rev, 0, "revision must not bump when content is unchanged");
     }
 
     #[test]

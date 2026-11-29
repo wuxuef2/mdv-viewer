@@ -1,10 +1,10 @@
-//! 目录扫描：找出所有 Markdown 文件。
+//! Directory scanning: find every Markdown file.
 //!
-//! 目前服务于 Ctrl+P 快速打开；后续「报告收件箱」也会复用这里。
+//! Currently serves Ctrl+P quick open; the inbox reuses it too.
 
 use std::path::{Path, PathBuf};
 
-/// 这些目录不用看：不是源码就是构建产物，扫进去只会拖慢启动。
+/// Directories worth skipping: sources or build output that would only slow startup down.
 const SKIP_DIRS: &[&str] = &[
     ".git",
     "node_modules",
@@ -20,7 +20,7 @@ const SKIP_DIRS: &[&str] = &[
     ".vscode",
 ];
 
-/// 递归收集 Markdown 文件。
+/// Collect Markdown files recursively.
 pub fn scan_markdown(root: &Path, max_depth: usize, max_files: usize) -> Vec<PathBuf> {
     let mut out = Vec::new();
     walk(root, 0, max_depth, max_files, &mut out);
@@ -62,23 +62,23 @@ pub fn is_markdown(p: &Path) -> bool {
     )
 }
 
-/// 收件箱里的一条报告。
+/// One report in the inbox.
 #[derive(Debug, Clone)]
 pub struct Entry {
     pub path: PathBuf,
-    /// 文件名（含扩展名）
+    /// File name, extension included
     pub name: String,
-    /// 相对 root 的目录，用作副标题
+    /// Directory relative to the root, shown as a subtitle
     pub dir: String,
     pub mtime: std::time::SystemTime,
-    /// 上次看过之后又变过
+    /// Changed since we last looked at it
     pub unread: bool,
 }
 
-/// 扫描并按修改时间倒序排出收件箱。
+/// Scan and order the inbox by modification time, newest first.
 ///
-/// `seen` 记录「这份报告我上次看到的是哪个版本」，
-/// 只要文件的 mtime 比它新，就打未读点。
+/// `seen` records which version of each report was last displayed,
+/// so any file with a newer mtime gets an unread dot.
 pub fn entries(
     root: &Path,
     max_depth: usize,
@@ -118,7 +118,7 @@ pub fn entries(
     out
 }
 
-/// 快速打开的匹配：文件名命中优先，其次路径命中。
+/// Quick-open matching: file-name hits rank above path-only hits.
 pub fn match_paths<'a>(files: &'a [PathBuf], query: &str, limit: usize) -> Vec<&'a PathBuf> {
     let q = query.trim().to_lowercase();
     if q.is_empty() {
@@ -137,7 +137,7 @@ pub fn match_paths<'a>(files: &'a [PathBuf], query: &str, limit: usize) -> Vec<&
             if !path.contains(&q) {
                 return None;
             }
-            // 0 = 文件名前缀命中，1 = 文件名包含，2 = 只有路径包含
+            // 0 = name starts with the query, 1 = name contains it, 2 = only the path contains it
             let rank = if name.starts_with(&q) {
                 0
             } else if name.contains(&q) {
@@ -175,7 +175,7 @@ mod tests {
         ];
         let got = match_paths(&files, "audit", 10);
         assert_eq!(got.len(), 2);
-        // 两个都是文件名命中，长度短的排前面
+        // Both hit the file name; the shorter path comes first
         assert!(got[0].to_string_lossy().contains("audit"));
     }
 
@@ -214,19 +214,19 @@ mod tests {
         std::fs::write(root.join("sub/new.md"), "# new\n").unwrap();
         std::fs::write(root.join("skip.txt"), "not markdown").unwrap();
 
-        // 让 old.md 看起来更旧，保证排序确定
+        // Make old.md look older so the ordering is deterministic
         let later = SystemTime::now() + Duration::from_secs(5);
-        // 把 seen 设为「未来」，两个文件都应判定为已读
+        // Put `seen` in the future so both files count as read
         let mut seen = HashMap::new();
         seen.insert(root.join("sub/new.md"), later);
         seen.insert(root.join("old.md"), later);
 
         let got = entries(&root, 2, 10, &seen);
-        assert_eq!(got.len(), 2, "只认 .md，txt 不算");
-        assert!(got.iter().all(|e| !e.unread), "seen 比 mtime 新 → 已读");
-        assert!(got[0].mtime >= got[1].mtime, "按修改时间倒序");
+        assert_eq!(got.len(), 2, "only .md counts; the .txt is ignored");
+        assert!(got.iter().all(|e| !e.unread), "seen newer than mtime means read");
+        assert!(got[0].mtime >= got[1].mtime, "ordered newest first");
 
-        // 空 seen → 全部未读
+        // Empty `seen` makes everything unread
         let got = entries(&root, 2, 10, &HashMap::new());
         assert!(got.iter().all(|e| e.unread));
 

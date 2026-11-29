@@ -1,10 +1,10 @@
-//! 块级 diff：把「旧块序列 → 新块序列」编译成前端可顺序执行的指令。
+//! Block-level diff: compile "old blocks -> new blocks" into instructions the frontend can apply in order.
 //!
-//! 指令是**游标式**的：前端维护一个游标，`keep` 推进、`del` 删除、`ins` 插入，
-//! 三条指令就足以表达任意变化，前端实现只需十几行。
+//! Instructions are **cursor-based**: the frontend keeps a cursor; `keep` advances it, `del` deletes,
+//! `ins` inserts. Three instructions express any change, and the frontend needs about fifteen lines.
 //!
-//! `inner` 是第二级：列表块内部按 `<li>` 做增量更新。
-//! 没有它的话，agent 往列表里追加一条就要重渲染整个列表 —— 大列表上既费又丢选区。
+//! `inner` is the second level: incremental updates inside a list, item by item.
+//! Without it, appending a bullet re-renders the whole list: costly, and it drops any selection.
 
 use crate::block::{Block, Child, ListItems, OutlineItem};
 use serde::Serialize;
@@ -13,17 +13,17 @@ use similar::{capture_diff_slices, Algorithm, DiffOp};
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 #[serde(tag = "op", rename_all = "lowercase")]
 pub enum Op {
-    /// 跳过 n 个未变化的块
+    /// Skip n unchanged blocks
     Keep { n: usize },
-    /// 删除当前游标处的 n 个块
+    /// Delete n blocks at the cursor
     Del { n: usize },
-    /// 在游标处插入这些块的 HTML
+    /// Insert these blocks' HTML at the cursor
     Ins { blocks: Vec<String> },
-    /// 在游标处**块内部**做增量更新，不推进游标
+    /// Update **inside** the block at the cursor; the cursor does not advance
     Inner { ops: Vec<InnerOp> },
 }
 
-/// 容器块内部的指令，游标语义与块级一致。
+/// Instructions for inside a container block; same cursor semantics as block level.
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 #[serde(tag = "op", rename_all = "lowercase")]
 pub enum InnerOp {
@@ -36,16 +36,16 @@ pub enum InnerOp {
 pub struct Patch {
     pub rev: u64,
     pub ops: Vec<Op>,
-    /// 末尾是否处于「正在写入」状态
+    /// Whether the tail of the document is still being written
     pub tail_draft: bool,
-    /// 应用完这些指令后应有的块数量。前端据此自检，不一致就请求整篇重载。
+    /// Block count expected after applying. The frontend checks it and asks for a reload on mismatch.
     pub total: usize,
-    /// 大纲变了才带上（流式写入时标题经常变化，但每次重发全部大纲就太浪费）
+    /// Only present when the outline changed (headings move during streaming; resending all is wasteful)
     #[serde(skip_serializing_if = "Option::is_none")]
     pub outline: Option<Vec<OutlineItem>>,
 }
 
-/// 计算把 `old` 变成 `new` 所需的指令序列。
+/// Compute the instructions that turn `old` into `new`.
 pub fn diff(old: &[Block], new: &[Block]) -> Vec<Op> {
     let a: Vec<u64> = old.iter().map(|b| b.hash).collect();
     let b: Vec<u64> = new.iter().map(|b| b.hash).collect();
@@ -67,7 +67,7 @@ pub fn diff(old: &[Block], new: &[Block]) -> Vec<Op> {
                 new_index,
                 new_len,
             } => {
-                // 一对一的容器块替换 → 退化成块内增量更新
+                // One-to-one container replacement: degrade into an in-block update
                 if old_len == 1 && new_len == 1 {
                     if let Some(inner) = try_inner_diff(&old[old_index], &new[new_index]) {
                         ops.push(Op::Inner { ops: inner });
@@ -75,7 +75,7 @@ pub fn diff(old: &[Block], new: &[Block]) -> Vec<Op> {
                     }
                 }
                 ops.push(Op::Del { n: old_len });
-                // 删除后游标停在原处，紧接着插入即为「原位置替换」
+                // After deleting, the cursor stays put, so inserting right away replaces in place
                 ops.push(Op::Ins {
                     blocks: collect(new, new_index, new_len),
                 });
@@ -86,10 +86,10 @@ pub fn diff(old: &[Block], new: &[Block]) -> Vec<Op> {
     ops
 }
 
-/// 两个块都是同构列表时，只在块内做 diff。
+/// When both blocks are structurally identical lists, diff inside the block only.
 fn try_inner_diff(old: &Block, new: &Block) -> Option<Vec<InnerOp>> {
     let (a, b) = (old.items.as_ref()?, new.items.as_ref()?);
-    // 结构变了（<ul> 变 <ol>、start 变了）就只能整块换
+    // Structure changed (ul -> ol, start differs): a whole-block replace is the only option
     if a.prefix != b.prefix || a.suffix != b.suffix {
         return None;
     }
@@ -161,7 +161,7 @@ fn push_inner_keep(ops: &mut Vec<InnerOp>, n: usize) {
     }
 }
 
-/// 应用指令序列（测试用：验证 diff 的正确性，前端的实现必须与之等价）。
+/// Apply instructions (test helper: proves the diff is right; the frontend must be equivalent).
 pub fn apply_html(old: &[Block], ops: &[Op]) -> Vec<String> {
     let mut cur: Vec<String> = old.iter().map(|b| b.html.clone()).collect();
     let mut cursor = 0usize;
@@ -181,7 +181,7 @@ pub fn apply_html(old: &[Block], ops: &[Op]) -> Vec<String> {
             }
             Op::Inner { ops: inner } => {
                 let mut list = crate::block::split_list_items(&cur[cursor])
-                    .expect("inner 指令只能作用于可拆分的列表块");
+                    .expect("an inner instruction only applies to a splittable list block");
                 let mut c = 0usize;
                 for io in inner {
                     match io {
@@ -221,13 +221,13 @@ mod tests {
         blocks.iter().map(|b| b.html.clone()).collect()
     }
 
-    /// 核心不变量：对任意两篇文档，diff + apply 必须得到新文档。
+    /// Core invariant: for any two documents, diff + apply must yield the new one.
     fn check(old_src: &str, new_src: &str) {
         let old = parse(old_src).blocks;
         let new = parse(new_src).blocks;
         let ops = diff(&old, &new);
         let got = apply_html(&old, &ops);
-        assert_eq!(got, htmls(&new), "diff 应用后应与新文档一致");
+        assert_eq!(got, htmls(&new), "applying the diff must reproduce the new document");
     }
 
     #[test]
@@ -237,7 +237,7 @@ mod tests {
 
     #[test]
     fn append_incremental_lines() {
-        // 模拟 agent 逐行追加
+        // Simulate an agent appending line by line
         let mut src = String::from("# 报告\n");
         for i in 0..30 {
             src.push_str(&format!("\n- 第 {i} 条\n"));
@@ -269,8 +269,8 @@ mod tests {
         assert_eq!(got, htmls(&old));
     }
 
-    /// 关键不变量：删掉上面的一块，**下面的一块必须原封不动**。
-    /// 行号变了但内容没变，就不该重渲染 —— 否则滚动锚定无从谈起。
+    /// Key invariant: deleting a block above must leave the blocks below **untouched**.
+    /// Their line numbers move but their content does not, so they must not re-render; otherwise
     #[test]
     fn deleting_a_block_above_does_not_touch_blocks_below() {
         let old = parse("# a\n\nB\n\nC\n").blocks;
@@ -282,11 +282,11 @@ mod tests {
         assert_eq!(
             diff(&old, &new),
             vec![Op::Keep { n: 1 }, Op::Del { n: 1 }, Op::Keep { n: 1 }],
-            "只有中间那块被删，首尾两块都应 keep"
+            "only the middle block is deleted; first and last must stay"
         );
     }
 
-    /// 同上：改上面一块，下面一块只应该是 keep。
+    /// Same as above for an edit: the block below should only be `keep`.
     #[test]
     fn editing_a_block_above_does_not_touch_blocks_below() {
         let old = parse("# a\n\nB\n\nC\n").blocks;
@@ -305,7 +305,7 @@ mod tests {
         );
     }
 
-    /// 流式场景：上面正在改、下面正在追加，仍然只产生局部指令。
+    /// Streaming: editing above while appending below should still yield local instructions only.
     #[test]
     fn streaming_edit_above_and_append_below() {
         let old = parse("# 报告\n\n已完成的部分\n").blocks;
@@ -319,13 +319,13 @@ mod tests {
         );
     }
 
-    /// 二级 diff：往松散列表追加一条，应当只在块内插入一个 <li>。
+    /// Second-level diff: appending to a loose list should insert one <li> inside the block.
     #[test]
     fn appending_to_a_list_is_an_inner_update() {
         let old = parse("- a\n\n- b\n").blocks;
         let new = parse("- a\n\n- b\n\n- c\n").blocks;
 
-        assert_eq!(old.len(), 1, "松散列表是一个块");
+        assert_eq!(old.len(), 1, "a loose list is a single block");
         assert!(old[0].items.is_some());
 
         let ops = diff(&old, &new);
@@ -334,12 +334,12 @@ mod tests {
             vec![Op::Inner {
                 ops: vec![InnerOp::Keep { n: 2 }, InnerOp::Ins { items: vec![new[0].items.as_ref().unwrap().items[2].html.clone()] }]
             }],
-            "只应追加一个 <li>，而不是整块替换"
+            "only one <li> should be appended, not a whole-block replace"
         );
         assert_eq!(apply_html(&old, &ops), htmls(&new));
     }
 
-    /// 改列表中间一条，前后两项都应保持原样。
+    /// Editing one item in the middle must leave its neighbours alone.
     #[test]
     fn editing_one_item_keeps_the_others() {
         let old = parse("- a\n- b\n- c\n").blocks;
@@ -356,7 +356,7 @@ mod tests {
         assert_eq!(apply_html(&old, &ops), htmls(&new));
     }
 
-    /// 结构变化（无序变有序）时不能走二级 diff，必须整块换。
+    /// A structural change (bullet -> ordered) cannot use the second-level diff; replace the block.
     #[test]
     fn structure_change_falls_back_to_block_replace() {
         let old = parse("- a\n- b\n").blocks;
@@ -364,7 +364,7 @@ mod tests {
         let ops = diff(&old, &new);
         assert!(
             ops.iter().any(|o| matches!(o, Op::Ins { .. })),
-            "结构变了就应该整块替换"
+            "a structural change must fall back to a block replace"
         );
         assert_eq!(apply_html(&old, &ops), htmls(&new));
     }
