@@ -3,7 +3,7 @@
 //! 指令是**游标式**的：前端维护一个游标，`keep` 推进、`del` 删除、`ins` 插入，
 //! 三条指令就足以表达任意变化，前端实现只需十几行。
 
-use crate::block::Block;
+use crate::block::{Block, OutlineItem};
 use serde::Serialize;
 use similar::{capture_diff_slices, Algorithm, DiffOp};
 
@@ -26,6 +26,9 @@ pub struct Patch {
     pub tail_draft: bool,
     /// 应用完这些指令后应有的块数量。前端据此自检，不一致就请求整篇重载。
     pub total: usize,
+    /// 大纲变了才带上（流式写入时标题经常变化，但每次重发全部大纲就太浪费）
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub outline: Option<Vec<OutlineItem>>,
 }
 
 /// 计算把 `old` 变成 `new` 所需的指令序列。

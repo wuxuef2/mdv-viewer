@@ -5,10 +5,11 @@
 
 pub mod block;
 pub mod doc;
+pub mod inbox;
 pub mod patch;
 pub mod quote;
 pub mod watch;
 
-pub use block::{Block, BlockKind, Parsed};
+pub use block::{Block, BlockKind, OutlineItem, Parsed};
 pub use doc::Doc;
 pub use patch::{Op, Patch};

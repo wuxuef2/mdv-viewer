@@ -3,10 +3,12 @@
 //! 为什么要自己切块而不是 `markdown_to_html` 一把梭：
 //!   1. 需要每块的源码行号（`sourcepos`）→ 引用回注要定位到行；
 //!   2. 需要块级 diff → 只替换变化的 DOM 节点，滚动才不跳；
-//!   3. 需要按块类型做特殊处理（mermaid、代码语言角标）。
+//!   3. 需要按块类型做特殊处理（mermaid、代码语言角标）；
+//!   4. 需要提取大纲给侧边栏导航用。
 
 use comrak::nodes::NodeValue;
 use comrak::{parse_document, Arena, Node, Options};
+use serde::Serialize;
 use xxhash_rust::xxh3::xxh3_64;
 
 /// 块类型。只关心需要特殊对待的几种，其余归 `Other`。
@@ -40,6 +42,18 @@ pub struct Block {
     pub line_end: u32,
 }
 
+/// 侧边栏导航的一项。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct OutlineItem {
+    /// 标题级别 1..6
+    pub level: u8,
+    pub text: String,
+    /// 源码行号
+    pub line: u32,
+    /// 对应的块下标（前端据此滚动）
+    pub block: usize,
+}
+
 /// 一次解析的完整结果。
 #[derive(Debug, Clone)]
 pub struct Parsed {
@@ -48,6 +62,8 @@ pub struct Parsed {
     pub title: Option<String>,
     /// 源码末尾没有换行 → 认为 agent 还在写，最后一块标记为「草稿」
     pub tail_draft: bool,
+    /// 标题大纲，按文档顺序
+    pub outline: Vec<OutlineItem>,
 }
 
 /// comrak 解析选项。GFM 全开 + 针对中文报告的几项关键开关。
@@ -83,21 +99,35 @@ pub fn parse(src: &str) -> Parsed {
 
     let mut blocks: Vec<Block> = Vec::new();
     let mut title: Option<String> = None;
+    let mut outline: Vec<OutlineItem> = Vec::new();
 
-    for node in root.children() {
-        let (line_start, line_end, kind) = {
+    for (index, node) in root.children().enumerate() {
+        let (line_start, line_end, kind, heading_level) = {
             let data = node.data();
+            let level = match &data.value {
+                NodeValue::Heading(h) => Some(h.level),
+                _ => None,
+            };
             (
                 data.sourcepos.start.line as u32,
                 data.sourcepos.end.line as u32,
                 kind_of(&data.value),
+                level,
             )
         };
 
-        if kind == BlockKind::Heading1 && title.is_none() {
-            let t = text_of(node).trim().to_string();
-            if !t.is_empty() {
-                title = Some(t);
+        if let Some(level) = heading_level {
+            let text = text_of(node).trim().to_string();
+            if !text.is_empty() {
+                if level == 1 && title.is_none() {
+                    title = Some(text.clone());
+                }
+                outline.push(OutlineItem {
+                    level,
+                    text,
+                    line: line_start,
+                    block: index,
+                });
             }
         }
 
@@ -119,6 +149,7 @@ pub fn parse(src: &str) -> Parsed {
         blocks,
         title,
         tail_draft: !src.is_empty() && !src.ends_with('\n'),
+        outline,
     }
 }
 
@@ -170,7 +201,7 @@ fn kind_of(v: &NodeValue) -> BlockKind {
     }
 }
 
-/// 收集一个节点子树里的纯文本（用于取标题）。
+/// 收集一个节点子树里的纯文本（用于取标题和大纲）。
 fn text_of(node: Node<'_>) -> String {
     let mut s = String::new();
     for n in node.descendants() {
@@ -243,5 +274,32 @@ mod tests {
         let a = parse("- x\n- y\n");
         let b = parse("- x\n- y\n");
         assert_eq!(a.blocks[0].hash, b.blocks[0].hash);
+    }
+
+    #[test]
+    fn outline_records_levels_text_and_block_index() {
+        let src = "# 一\n\n正文\n\n## 一节\n\n### 小节\n\n## 二节\n";
+        let p = parse(src);
+        assert_eq!(p.outline.len(), 4);
+        assert_eq!(p.outline[0].level, 1);
+        assert_eq!(p.outline[0].text, "一");
+        assert_eq!(p.outline[0].block, 0);
+        assert_eq!(p.outline[1].level, 2);
+        assert_eq!(p.outline[1].text, "一节");
+        assert_eq!(p.outline[1].block, 2, "正文是一块，所以一节在第 3 块");
+        assert_eq!(p.outline[2].level, 3);
+        assert_eq!(p.outline[3].text, "二节");
+    }
+
+    #[test]
+    fn outline_keeps_inline_markup_out_of_the_label() {
+        let p = parse("## 用 `comrak` 解析 **AST**\n");
+        assert_eq!(p.outline[0].text, "用 comrak 解析 AST");
+    }
+
+    #[test]
+    fn document_without_headings_has_empty_outline() {
+        let p = parse("就是一段话，没有标题。\n");
+        assert!(p.outline.is_empty());
     }
 }

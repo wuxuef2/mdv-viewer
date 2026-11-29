@@ -1,6 +1,6 @@
 //! 文档状态机：持有当前块序列，负责「文件变了 → 算出一条 Patch」。
 
-use crate::block::{self, Block};
+use crate::block::{self, Block, OutlineItem};
 use crate::patch::Patch;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
@@ -9,6 +9,8 @@ pub struct Doc {
     pub path: PathBuf,
     pub rev: u64,
     pub blocks: Vec<Block>,
+    /// 标题大纲，随内容更新
+    pub outline: Vec<OutlineItem>,
     pub title: String,
     /// 末尾是否处于「正在写入」状态（源码还没以换行结尾）
     pub tail_draft: bool,
@@ -31,10 +33,9 @@ impl Doc {
     fn from_src(path: PathBuf, src: &str, rev: u64) -> Self {
         let parsed = block::parse(src);
         Doc {
-            title: parsed
-                .title
-                .unwrap_or_else(|| fallback_title(&path)),
+            title: parsed.title.unwrap_or_else(|| fallback_title(&path)),
             blocks: parsed.blocks,
+            outline: parsed.outline,
             tail_draft: parsed.tail_draft,
             path,
             rev,
@@ -93,13 +94,22 @@ impl Doc {
                 ops: Vec::new(),
                 tail_draft: self.tail_draft,
                 total: self.blocks.len(),
+                outline: None,
             });
         }
 
         let ops = crate::patch::diff(&self.blocks, &parsed.blocks);
+        // 大纲只在真的变了时下发，避免每帧重传几十个标题
+        let outline = if self.outline != parsed.outline {
+            Some(parsed.outline.clone())
+        } else {
+            None
+        };
+
         self.rev += 1;
         self.rev = self.rev.max(1);
         self.blocks = parsed.blocks;
+        self.outline = parsed.outline;
         self.tail_draft = parsed.tail_draft;
         if let Some(t) = parsed.title {
             self.title = t;
@@ -110,6 +120,7 @@ impl Doc {
             ops,
             tail_draft: self.tail_draft,
             total: self.blocks.len(),
+            outline,
         })
     }
 
