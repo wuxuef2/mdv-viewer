@@ -7,16 +7,37 @@
 <style>/*{{CSS}}*/</style>
 </head>
 <body>
-  <header id="bar">
-    <div id="crumb"><span id="title">mdv</span><span id="path"></span></div>
-    <div id="meta"><span id="rev"></span><span id="pos"></span></div>
+  <header id="tabs">
+    <div id="tabstrip" role="tablist"></div>
+    <div id="tabtools">
+      <button id="btn-quick" title="快速打开  Ctrl+P">⌕ 打开</button>
+      <button id="btn-side" title="大纲  Ctrl+B">☰ 大纲</button>
+    </div>
   </header>
 
-  <main id="scroller">
-    <article id="doc" class="prose"></article>
-  </main>
+  <div id="body">
+    <aside id="side">
+      <div id="side-head">大纲</div>
+      <nav id="outline"></nav>
+    </aside>
+
+    <main id="scroller">
+      <div id="crumb">
+        <span id="relpath"></span>
+        <span id="crumbmeta"><span id="rev"></span><span id="pos"></span></span>
+      </div>
+      <article id="doc" class="prose"></article>
+    </main>
+  </div>
 
   <button id="jump" hidden>↓ <span id="jumpN">0</span> 条更新</button>
+
+  <div id="quick" hidden>
+    <input id="quick-input" type="text" autocomplete="off" spellcheck="false"
+           placeholder="输入文件名或路径筛选…（↑↓ 选择，Enter 打开，Esc 关闭）">
+    <ul id="quick-list"></ul>
+  </div>
+
   <div id="toast" hidden></div>
 
 <script>//{{JS}}</script>

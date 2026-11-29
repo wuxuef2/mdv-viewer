@@ -1,9 +1,10 @@
 /* mdv frontend
  *
- * 职责严格限定为三件事：
+ * 职责严格限定为四件事：
  *   1. 把 Rust 给的 HTML 贴进 DOM（最小变更，不做整篇替换）
- *   2. 变更前后保持阅读位置不动（滚动锚定）
- *   3. 键盘操作 + 选区引用
+ *   2. 变更前后保持阅读位置不动（滚动锚定）+ 跟随模式
+ *   3. 标签页 / 大纲 / 快速打开的界面
+ *   4. 键盘操作 + 选区引用
  *
  * 这里不解析任何 Markdown 语义。
  */
@@ -12,32 +13,44 @@
 
   const scroller = document.getElementById("scroller");
   const docEl = document.getElementById("doc");
-  const titleEl = document.getElementById("title");
-  const pathEl = document.getElementById("path");
+  const tabstrip = document.getElementById("tabstrip");
+  const outlineEl = document.getElementById("outline");
+  const relpathEl = document.getElementById("relpath");
   const revEl = document.getElementById("rev");
   const posEl = document.getElementById("pos");
   const jumpEl = document.getElementById("jump");
   const jumpN = document.getElementById("jumpN");
   const toastEl = document.getElementById("toast");
+  const quickEl = document.getElementById("quick");
+  const quickInput = document.getElementById("quick-input");
+  const quickList = document.getElementById("quick-list");
+  const btnQuick = document.getElementById("btn-quick");
+  const btnSide = document.getElementById("btn-side");
 
   const FOLLOW_THRESHOLD = 120; // px：距底小于此值即视为「跟随」
 
   let els = [];              // 与后端块序列一一对应的 DOM 节点
+  let tabs = [];             // [{id,title,path,rev,streaming}]
+  let activeTab = 0;
+  let outline = [];          // [{level,text,line,block}]
   let docPath = "";
-  let stick = true;          // 是否跟随到底部（tail -f 语义）
+  let stick = true;
   let pending = 0;           // 退出跟随后累积了多少次更新
-  let ignoreScrollUntil = 0; // 忽略自己触发的滚动事件
-  let lastInput = 0;         // 最近一次用户真实输入的时间
+  let ignoreScrollUntil = 0;
+  let lastInput = 0;
   let toastTimer = 0;
 
-  const markInput = () => { lastInput = performance.now(); };
+  // 每个标签各自的阅读位置（按比例存，窗口大小变了也不跑偏）
+  const tabScroll = new Map();
 
+  const markInput = () => { lastInput = performance.now(); };
   const post = (obj) => {
     try { window.ipc.postMessage(JSON.stringify(obj)); }
     catch (e) { console.error("ipc 不可用", e); }
   };
+  const basename = (p) => String(p || "").split("/").pop();
 
-  /* ---------------- 块构造 ---------------- */
+  /* ==================== 块构造 ==================== */
 
   // Rust 只给块的纯内容，外壳由前端加：这样行号之类的位置信息
   // 不会污染内容哈希，删掉一段不会引发下游全部重渲染。
@@ -50,7 +63,6 @@
   }
 
   function decorate(el) {
-    // 表格要包一层横向滚动容器（不能加在 .blk 上，否则会破坏行号定位）
     el.querySelectorAll("table").forEach((t) => {
       const p = t.parentElement;
       if (p && p.classList.contains("table-wrap")) return;
@@ -59,8 +71,6 @@
       t.replaceWith(box);
       box.appendChild(t);
     });
-
-    // 代码块语言角标
     el.querySelectorAll("pre > code").forEach((c) => {
       const m = /(?:^|\s)language-([\w+#.-]+)/.exec(c.className || "");
       if (m) c.parentElement.dataset.lang = m[1];
@@ -72,7 +82,7 @@
     if (flag && els.length) els[els.length - 1].classList.add("draft-tail");
   }
 
-  /* ---------------- toast ---------------- */
+  /* ==================== toast ==================== */
 
   function toast(msg) {
     toastEl.textContent = String(msg);
@@ -81,7 +91,10 @@
     toastTimer = setTimeout(() => { toastEl.hidden = true; }, 1800);
   }
 
-  /* ---------------- 滚动与跟随 ---------------- */
+  /* ==================== 滚动 / 跟随 ==================== */
+
+  const maxScroll = () => Math.max(1, scroller.scrollHeight - scroller.clientHeight);
+  const scrollRatio = () => scroller.scrollTop / maxScroll();
 
   function atBottom() {
     return scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight <= FOLLOW_THRESHOLD;
@@ -90,7 +103,6 @@
   function scrollToBottom() {
     ignoreScrollUntil = performance.now() + 200;
     scroller.scrollTop = scroller.scrollHeight;
-    // content-visibility 会让新插入块的布局在下一帧才确定，再钉一次
     requestAnimationFrame(() => {
       if (!stick) return;
       ignoreScrollUntil = performance.now() + 200;
@@ -111,22 +123,22 @@
 
   scroller.addEventListener("scroll", () => {
     updateProgress();
-    if (performance.now() < ignoreScrollUntil) return;
-    if (atBottom()) {
-      setStick(true);
-      return;
+    if (performance.now() >= ignoreScrollUntil) {
+      if (atBottom()) {
+        setStick(true);
+      } else if (performance.now() - lastInput < 600) {
+        // 只有用户真的操作过才退出跟随；浏览器因内容插入做的滚动补偿不算
+        setStick(false);
+      }
     }
-    // 只有用户真的操作过（滚轮 / 键盘 / 拖动滚动条）才退出跟随。
-    // 浏览器因内容插入做的滚动补偿，不该被误判成「用户在往上翻」。
-    if (performance.now() - lastInput < 600) setStick(false);
+    scheduleOutlineSync();
   }, { passive: true });
 
   window.addEventListener("wheel", markInput, { passive: true });
   scroller.addEventListener("mousedown", markInput, { passive: true });
-
   jumpEl.addEventListener("click", () => { setStick(true); scrollToBottom(); });
 
-  /* ---------------- 滚动锚定 ---------------- */
+  /* ==================== 滚动锚定 ==================== */
 
   function topVisibleIndex() {
     for (let i = 0; i < els.length; i++) {
@@ -150,17 +162,138 @@
     if (!target) return;
     const delta = target.getBoundingClientRect().top - top;
     if (Math.abs(delta) > 0.5) {
-      ignoreScrollUntil = performance.now() + 150;
+      ignoreScrollUntil = performance.now() + 200;
       scroller.scrollTop += delta;
     }
   }
 
-  /* ---------------- 渲染 ---------------- */
+  /* ==================== 标签栏 ==================== */
+
+  function renderTabs() {
+    const frag = document.createDocumentFragment();
+
+    for (const t of tabs) {
+      const el = document.createElement("div");
+      el.className = "tab" + (t.id === activeTab ? " active" : "");
+      el.dataset.id = t.id;
+      el.title = t.path;
+
+      const title = document.createElement("span");
+      title.className = "t-title";
+      title.textContent = t.title || basename(t.path);
+      el.appendChild(title);
+
+      if (t.streaming) {
+        const dot = document.createElement("span");
+        dot.className = "t-dot";
+        dot.title = "正在写入";
+        el.appendChild(dot);
+      }
+
+      const close = document.createElement("button");
+      close.className = "t-close";
+      close.textContent = "×";
+      close.title = "关闭  Ctrl+W";
+      close.addEventListener("click", (e) => {
+        e.stopPropagation();
+        post({ cmd: "close", id: t.id });
+      });
+      el.appendChild(close);
+
+      el.addEventListener("click", () => {
+        if (t.id !== activeTab) post({ cmd: "activate", id: t.id });
+      });
+      el.addEventListener("auxclick", (e) => {
+        if (e.button === 1) post({ cmd: "close", id: t.id });
+      });
+
+      frag.appendChild(el);
+    }
+
+    tabstrip.replaceChildren(frag);
+    const act = tabstrip.querySelector(".tab.active");
+    if (act) act.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }
+
+  function onTabs(list, activeId) {
+    // 切换前先把当前标签的阅读位置记下来
+    if (els.length && els[0].isConnected) tabScroll.set(activeTab, scrollRatio());
+    tabs = list || [];
+    activeTab = activeId || 0;
+    renderTabs();
+  }
+
+  /* ==================== 大纲 ==================== */
+
+  function renderOutline(list) {
+    outline = list || [];
+    const frag = document.createDocumentFragment();
+
+    if (!outline.length) {
+      const empty = document.createElement("div");
+      empty.className = "empty";
+      empty.textContent = "（这份报告没有标题）";
+      frag.appendChild(empty);
+    }
+
+    outline.forEach((item) => {
+      const el = document.createElement("div");
+      el.className = "o lv" + Math.min(6, Math.max(1, item.level));
+      el.textContent = item.text;
+      el.title = item.text + "  第 " + item.line + " 行";
+      el.addEventListener("click", () => gotoBlock(item.block));
+      frag.appendChild(el);
+    });
+
+    outlineEl.replaceChildren(frag);
+    outlineEl.scrollTop = 0;
+  }
+
+  function gotoBlock(index) {
+    const el = els[index];
+    if (!el) return;
+    markInput();
+    setStick(false);
+    const top = el.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop;
+    ignoreScrollUntil = performance.now() + 220;
+    scroller.scrollTop = Math.max(0, top - 46);
+    syncOutlineActive();
+  }
+
+  let outlineRaf = 0;
+  function scheduleOutlineSync() {
+    if (outlineRaf) return;
+    outlineRaf = requestAnimationFrame(() => {
+      outlineRaf = 0;
+      syncOutlineActive();
+    });
+  }
+
+  function syncOutlineActive() {
+    const nodes = outlineEl.children;
+    if (!outline.length || nodes.length === 0) return;
+
+    const idx = topVisibleIndex();
+    let best = 0;
+    for (let i = 0; i < outline.length; i++) {
+      if (outline[i].block <= idx) best = i;
+      else break;
+    }
+
+    for (let i = 0; i < nodes.length; i++) {
+      nodes[i].classList.toggle("active", i === best);
+    }
+    const act = nodes[best];
+    if (act) act.scrollIntoView({ block: "nearest" });
+  }
+
+  /* ==================== 渲染 ==================== */
 
   function open(msg) {
     docPath = msg.path || "";
-    titleEl.textContent = msg.title || "（无标题）";
-    pathEl.textContent = docPath;
+    activeTab = msg.tabId || activeTab;
+    relpathEl.textContent = msg.relPath || docPath;
+    relpathEl.title = docPath;
     document.title = (msg.title || "mdv") + " — mdv";
 
     const frag = document.createDocumentFragment();
@@ -172,11 +305,15 @@
     docEl.replaceChildren(frag);
 
     revEl.textContent = "rev " + (msg.rev || 0);
+    renderOutline(msg.outline);
     applyTailDraft(msg.tailDraft);
 
-    // 打开时回到顶部；只有当这份文档「正在被写」时才跟随到底部。
-    // 否则读历史报告会一打开就停在结尾。
-    if (msg.tailDraft) {
+    // 位置恢复优先级：本标签记住的位置 > 正在写入则跟到底 > 从头开始
+    const saved = tabScroll.get(activeTab);
+    if (saved !== undefined) {
+      setStick(false);
+      scroller.scrollTop = saved * maxScroll();
+    } else if (msg.tailDraft) {
       setStick(true);
       scrollToBottom();
     } else {
@@ -186,6 +323,7 @@
       jumpEl.hidden = true;
     }
     updateProgress();
+    scheduleOutlineSync();
   }
 
   function patch(msg) {
@@ -208,15 +346,16 @@
       }
     }
 
-    revEl.textContent = "rev " + (msg.rev || 0);
-    applyTailDraft(msg.tailDraft);
-
     if (msg.total !== undefined && els.length !== msg.total) {
       // 指令流和实际 DOM 对不上 —— 与其带着错误继续，不如整篇重来
       console.warn("块数量不一致，请求重载:", els.length, "!=", msg.total);
       post({ cmd: "resync" });
       return;
     }
+
+    revEl.textContent = "rev " + (msg.rev || 0);
+    applyTailDraft(msg.tailDraft);
+    if (msg.outline) renderOutline(msg.outline);
 
     if (stick) {
       scrollToBottom();
@@ -227,44 +366,142 @@
       jumpEl.hidden = false;
     }
     updateProgress();
+    scheduleOutlineSync();
   }
 
   function empty() {
     els = [];
     docEl.replaceChildren();
-    titleEl.textContent = "没有找到报告";
-    pathEl.textContent = "";
+    renderOutline([]);
+    relpathEl.textContent = "";
     revEl.textContent = "";
     posEl.textContent = "";
+
     const hint = document.createElement("div");
     hint.className = "blk";
     hint.innerHTML =
-      "<h1>没有找到 Markdown 报告</h1>" +
-      "<p>用法：<code>mdv &lt;某个.md&gt;</code>　或　<code>mdv &lt;报告目录&gt;</code>（自动打开最新的那份）</p>" +
-      "<p>无参数时会在当前目录找最近修改的 <code>.md</code>。</p>" +
+      "<h1>没有打开的报告</h1>" +
+      "<p>点右上角「⌕ 打开」或按 <code>Ctrl+P</code> 挑一份。</p>" +
+      "<p>也可以从命令行：<code>mdv 某个.md</code>　<code>mdv 报告目录</code></p>" +
       "<h2>键位</h2>" +
       "<ul>" +
       "<li><code>j</code>/<code>k</code> 逐行　<code>d</code>/<code>u</code> 半屏　<code>g</code>/<code>G</code> 首尾</li>" +
-      "<li><code>f</code> 切换跟随　<code>y</code> 复制选区引用　<code>Ctrl+R</code> 重载</li>" +
+      "<li><code>f</code> 切换跟随　<code>y</code> 复制选区引用</li>" +
+      "<li><code>Ctrl+P</code> 快速打开　<code>Ctrl+B</code> 大纲　<code>Ctrl+W</code> 关标签　<code>Ctrl+Tab</code> 切换</li>" +
       "</ul>";
     docEl.appendChild(hint);
     els = [hint];
   }
 
-  /* ---------------- 对外 API ---------------- */
+  /* ==================== 快速打开 ==================== */
+
+  let quickItems = [];
+  let quickSel = 0;
+  let quickTimer = 0;
+
+  function openQuick() {
+    quickEl.hidden = false;
+    quickInput.value = "";
+    quickInput.focus();
+    post({ cmd: "quick", query: "" });
+  }
+
+  function closeQuick() {
+    quickEl.hidden = true;
+    quickInput.blur();
+  }
+
+  function renderQuick(items) {
+    quickItems = items || [];
+    quickSel = 0;
+    const frag = document.createDocumentFragment();
+
+    if (!quickItems.length) {
+      const li = document.createElement("li");
+      li.className = "none";
+      li.textContent = "没有匹配的 Markdown 文件";
+      frag.appendChild(li);
+    }
+
+    quickItems.forEach((it, i) => {
+      const li = document.createElement("li");
+      if (i === 0) li.classList.add("sel");
+      li.dataset.path = it.path;
+
+      const n = document.createElement("span");
+      n.className = "n";
+      n.textContent = it.name;
+      const d = document.createElement("span");
+      d.className = "d";
+      d.textContent = it.dir;
+      li.append(n, d);
+
+      li.addEventListener("click", () => {
+        post({ cmd: "open", path: it.path });
+        closeQuick();
+      });
+      frag.appendChild(li);
+    });
+
+    quickList.replaceChildren(frag);
+  }
+
+  function moveQuick(delta) {
+    const items = quickList.querySelectorAll("li[data-path]");
+    if (!items.length) return;
+    items[quickSel] && items[quickSel].classList.remove("sel");
+    quickSel = (quickSel + delta + items.length) % items.length;
+    items[quickSel].classList.add("sel");
+    items[quickSel].scrollIntoView({ block: "nearest" });
+  }
+
+  quickInput.addEventListener("input", () => {
+    clearTimeout(quickTimer);
+    quickTimer = setTimeout(() => {
+      post({ cmd: "quick", query: quickInput.value });
+    }, 60);
+  });
+
+  quickInput.addEventListener("keydown", (e) => {
+    if (e.key === "ArrowDown") { moveQuick(1); e.preventDefault(); }
+    else if (e.key === "ArrowUp") { moveQuick(-1); e.preventDefault(); }
+    else if (e.key === "Enter") {
+      const it = quickItems[quickSel];
+      if (it) { post({ cmd: "open", path: it.path }); closeQuick(); }
+      e.preventDefault();
+    } else if (e.key === "Escape") { closeQuick(); e.preventDefault(); }
+  });
+
+  quickEl.addEventListener("mousedown", (e) => {
+    if (e.target === quickEl) closeQuick();
+  });
+
+  btnQuick.addEventListener("click", openQuick);
+  btnSide.addEventListener("click", toggleSide);
+
+  function toggleSide() {
+    const off = document.body.classList.toggle("side-off");
+    btnSide.classList.toggle("on", !off);
+    setTimeout(() => scheduleOutlineSync(), 30);
+  }
+
+  /* ==================== 对外 API ==================== */
 
   window.mdv = {
+    tabs: onTabs,
     open(msg) {
       try { open(msg); } catch (e) { toast("渲染失败: " + e.message); console.error(e); }
     },
     patch(msg) {
       try { patch(msg); } catch (e) { toast("增量更新失败: " + e.message); console.error(e); }
     },
+    outline: renderOutline,
+    quick: renderQuick,
     empty,
     toast,
   };
 
-  /* ---------------- 选区 → 引用 ---------------- */
+  /* ==================== 选区 → 引用 ==================== */
 
   function nearestBlock(node) {
     let n = node && node.nodeType === 3 ? node.parentNode : node;
@@ -288,7 +525,7 @@
     post({ cmd: "quote", index, text });
   }
 
-  /* ---------------- 键位 ---------------- */
+  /* ==================== 键位 ==================== */
 
   const LINE = 62;
 
@@ -296,12 +533,21 @@
     const tag = (e.target && e.target.tagName) || "";
     if (tag === "INPUT" || tag === "TEXTAREA") return;
 
-    const page = scroller.clientHeight * 0.85;
     const k = e.key;
+    const ctrl = e.ctrlKey || e.metaKey;
 
-    if (e.ctrlKey && (k === "r" || k === "R")) { post({ cmd: "reload" }); e.preventDefault(); return; }
-    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (ctrl && (k === "p" || k === "P")) { openQuick(); e.preventDefault(); return; }
+    if (ctrl && (k === "b" || k === "B")) { toggleSide(); e.preventDefault(); return; }
+    if (ctrl && (k === "w" || k === "W")) { post({ cmd: "close", id: activeTab }); e.preventDefault(); return; }
+    if (ctrl && (k === "r" || k === "R")) { post({ cmd: "reload" }); e.preventDefault(); return; }
+    if (ctrl && k === "Tab") {
+      post({ cmd: e.shiftKey ? "prev" : "next" });
+      e.preventDefault();
+      return;
+    }
+    if (ctrl || e.altKey) return;
 
+    const page = scroller.clientHeight * 0.85;
     if (k === "j" || k === "k" || k === "d" || k === "u" || k === " " || k === "g") markInput();
 
     switch (k) {
@@ -318,17 +564,22 @@
         toast(stick ? "跟随中" : "已暂停跟随");
         break;
       case "y": copyQuote(); return;
-      case "Escape": window.getSelection().removeAllRanges(); return;
+      case "Escape":
+        if (!quickEl.hidden) closeQuick();
+        else window.getSelection().removeAllRanges();
+        return;
       default: return;
     }
 
-    // 键盘滚动之后也要重新判定一次跟随
     requestAnimationFrame(() => { if (atBottom()) setStick(true); });
   });
 
-  /* ---------------- 启动 ---------------- */
+  /* ==================== 启动 ==================== */
 
-  function boot() { post({ cmd: "ready" }); }
+  function boot() {
+    btnSide.classList.add("on");
+    post({ cmd: "ready" });
+  }
 
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", boot);
