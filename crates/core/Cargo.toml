@@ -1,0 +1,18 @@
+[package]
+name = "mdv-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "mdv 的纯逻辑内核：Markdown 解析成块、块级 diff、引用生成、文件监听"
+
+[dependencies]
+# 默认 features 是 ["cli", "syntect-onig", "bon"]，
+# 会拖进 clap 和需要编译 C 代码的 oniguruma —— 全部关掉。
+comrak = { version = "1.2", default-features = false }
+similar = "3"
+xxhash-rust = { version = "0.8", features = ["xxh3"] }
+notify = "9"
+serde = { workspace = true }
+
+[dev-dependencies]
+serde_json = { workspace = true }
