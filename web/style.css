@@ -630,6 +630,29 @@ body.diff-mode .prose { max-width: none; }
 
 body.diff-mode .side-head[data-i18n="side.inbox"], body.diff-mode #inbox { display: none; }
 
+/* ---------- copy button on code blocks ---------- */
+pre .copy-code {
+  position: absolute;
+  top: 4px;
+  right: 6px;
+  z-index: 2;
+  font: inherit;
+  font-size: 12px;
+  line-height: 1;
+  padding: 3px 6px;
+  color: var(--fg-dim);
+  background: var(--bg-soft);
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity .12s;
+}
+pre:hover .copy-code { opacity: 1; }
+pre .copy-code:hover { color: var(--fg-strong); border-color: var(--accent); }
+/* The language badge sits in the same corner; it yields to the button on hover. */
+pre:hover[data-lang]::before { opacity: 0; }
+
 /* ---------- find bar ---------- */
 #find {
   position: fixed;

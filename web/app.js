@@ -148,6 +148,27 @@
     decorateDiff(el);
     highlightBlocks(el);
     highlightDiffRows(el);
+    decorateCopy(el);
+  }
+
+  // A code block gets a copy button: an agent hands you a snippet to reuse far
+  // more often than you want to select it by hand with the mouse.
+  function decorateCopy(el) {
+    el.querySelectorAll("pre").forEach((pre) => {
+      if (pre.querySelector(".copy-code")) return;
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "copy-code";
+      btn.textContent = "⧉";
+      btn.title = T("code.copy");
+      btn.addEventListener("click", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const code = pre.querySelector("code");
+        post({ cmd: "copy", text: code ? code.textContent : pre.textContent });
+      });
+      pre.appendChild(btn);
+    });
   }
 
   // Diffs get per-line roles instead of one flat slab of monospace: reading a diff

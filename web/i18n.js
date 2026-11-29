@@ -68,7 +68,8 @@
       "find.none": "无匹配",
       "find.prev": "上一个 (Shift+Enter)",
       "find.next": "下一个 (Enter)",
-      "find.close": "关闭 (Esc)"
+      "find.close": "关闭 (Esc)",
+      "code.copy": "复制代码"
     },
 
     en: {
@@ -130,7 +131,8 @@
       "find.none": "no match",
       "find.prev": "Previous (Shift+Enter)",
       "find.next": "Next (Enter)",
-      "find.close": "Close (Esc)"
+      "find.close": "Close (Esc)",
+      "code.copy": "Copy code"
     }
   };
 
