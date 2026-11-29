@@ -1,12 +1,12 @@
 /* mdv frontend
  *
- * 职责严格限定为四件事：
- *   1. 把 Rust 给的 HTML 贴进 DOM（最小变更，不做整篇替换）
- *   2. 变更前后保持阅读位置不动（滚动锚定）+ 跟随模式
- *   3. 标签页 / 大纲 / 快速打开的界面
- *   4. 键盘操作 + 选区引用
+ * Scope is deliberately limited to four things:
+ *   1. put the HTML Rust produces into the DOM, minimally, never replacing the whole article
+ *   2. keep the reading position stable across updates (scroll anchoring) plus follow mode
+ *   3. the tab strip, outline and quick-open UI
+ *   4. keyboard handling and selection quotes
  *
- * 这里不解析任何 Markdown 语义。
+ * No Markdown semantics are interpreted here.
  */
 (function () {
   "use strict";
@@ -28,20 +28,20 @@
   const btnQuick = document.getElementById("btn-quick");
   const btnSide = document.getElementById("btn-side");
 
-  const FOLLOW_THRESHOLD = 120; // px：距底小于此值即视为「跟随」
+  const FOLLOW_THRESHOLD = 120; // px: closer than this to the bottom counts as "following"
 
-  let els = [];              // 与后端块序列一一对应的 DOM 节点
+  let els = [];              // DOM nodes mirroring the backend's block sequence
   let tabs = [];             // [{id,title,path,rev,streaming}]
   let activeTab = 0;
   let outline = [];          // [{level,text,line,block}]
   let docPath = "";
   let stick = true;
-  let pending = 0;           // 退出跟随后累积了多少次更新
+  let pending = 0;           // updates accumulated since follow mode was left
   let ignoreScrollUntil = 0;
   let lastInput = 0;
   let toastTimer = 0;
 
-  // 每个标签各自的阅读位置（按比例存，窗口大小变了也不跑偏）
+  // Reading position per tab, stored as a ratio so a resize does not skew it
   const tabScroll = new Map();
 
   const markInput = () => { lastInput = performance.now(); };
@@ -51,10 +51,10 @@
   };
   const basename = (p) => String(p || "").split("/").pop();
 
-  /* ==================== 块构造 ==================== */
+  /* ==================== block construction ==================== */
 
-  // Rust 只给块的纯内容，外壳由前端加：这样行号之类的位置信息
-  // 不会污染内容哈希，删掉一段不会引发下游全部重渲染。
+  // Rust sends content only and the frontend adds the shell, so positional metadata
+  // like line numbers never pollutes the content hash: deleting a section leaves the rest alone.
   function makeBlock(html) {
     const el = document.createElement("div");
     el.className = "blk";
@@ -64,7 +64,7 @@
   }
 
   function decorate(el) {
-    // mermaid 代码块换成占位容器：先原文显示，等真的渲染成图再替换
+    // Swap mermaid code blocks for a placeholder that shows the source until it renders
     el.querySelectorAll("pre > code.language-mermaid").forEach((code) => {
       const pre = code.parentElement;
       const box = document.createElement("div");
@@ -93,8 +93,8 @@
     if (flag && els.length) els[els.length - 1].classList.add("draft-tail");
   }
 
-  // 块内部（列表项）的增量更新：只动变化的 <li>，
-  // 这样在大列表上边写边读时，其他条目和选区都不受影响。
+  // In-block update (list items): touch only the <li> elements that changed, so that
+  // reading a long list while it grows leaves the other items and any selection alone.
   function applyInner(el, ops) {
     const box = el.firstElementChild;
     if (!box) return false;
@@ -131,7 +131,7 @@
     toastTimer = setTimeout(() => { toastEl.hidden = true; }, 1800);
   }
 
-  /* ==================== 滚动 / 跟随 ==================== */
+  /* ==================== scrolling and follow mode ==================== */
 
   const maxScroll = () => Math.max(1, scroller.scrollHeight - scroller.clientHeight);
   const scrollRatio = () => scroller.scrollTop / maxScroll();
@@ -167,7 +167,7 @@
       if (atBottom()) {
         setStick(true);
       } else if (performance.now() - lastInput < 600) {
-        // 只有用户真的操作过才退出跟随；浏览器因内容插入做的滚动补偿不算
+        // Only real user input ends follow mode; the browser's own scroll compensation does not count
         setStick(false);
       }
     }
@@ -178,7 +178,7 @@
   scroller.addEventListener("mousedown", markInput, { passive: true });
   jumpEl.addEventListener("click", () => { setStick(true); scrollToBottom(); });
 
-  /* ==================== 滚动锚定 ==================== */
+  /* ==================== scroll anchoring ==================== */
 
   function topVisibleIndex() {
     for (let i = 0; i < els.length; i++) {
@@ -207,7 +207,7 @@
     }
   }
 
-  /* ==================== 标签栏 ==================== */
+  /* ==================== tab strip ==================== */
 
   function renderTabs() {
     const frag = document.createDocumentFragment();
@@ -256,14 +256,14 @@
   }
 
   function onTabs(list, activeId) {
-    // 切换前先把当前标签的阅读位置记下来
+    // Record the current tab's position before switching away
     if (els.length && els[0].isConnected) tabScroll.set(activeTab, scrollRatio());
     tabs = list || [];
     activeTab = activeId || 0;
     renderTabs();
   }
 
-  /* ==================== 收件箱 ==================== */
+  /* ==================== inbox ==================== */
 
   let inboxItems = [];
 
@@ -327,7 +327,7 @@
     inboxEl.replaceChildren(frag);
   }
 
-  /* ==================== 大纲 ==================== */
+  /* ==================== outline ==================== */
 
   function renderOutline(list) {
     outline = list || [];
@@ -377,9 +377,9 @@
     const nodes = outlineEl.children;
     if (!outline.length || nodes.length === 0) return;
 
-    // 直接用「标题块自身的位置」和内容区可视顶比较，
-    // 而不是先算可见块下标 —— 后者会被面包屑和 content-visibility 干扰。
-    // 上浮 76px 是为了让「正好贴在顶部的标题」算作当前章节，而不是上一节。
+    // Compare each heading block's own position with the top of the content viewport,
+    // instead of computing a visible-block index, which the breadcrumb and content-visibility distort.
+    // The 76px lift lets a heading sitting right at the top count as current, not the previous section.
     const base = scroller.getBoundingClientRect().top + 76;
     let best = 0;
     for (let i = 0; i < outline.length; i++) {
@@ -410,13 +410,13 @@
         hit.forEach((n) => mermaidObserver.unobserve(n));
         if (hit.length) queueMermaid(hit);
       },
-      // 提前 800px 就开始渲染，滚到的时候已经画好了
+      // Start rendering 800px early, so it is already drawn when you scroll to it
       { root: scroller, rootMargin: "800px" }
     );
     return mermaidObserver;
   }
 
-  // 只观察视口附近的图：content-visibility 下远处的块没有布局，mermaid 量不出尺寸
+  // Only watch diagrams near the viewport: far blocks have no layout, so mermaid measures zero
   function observeMermaid() {
     const nodes = docEl.querySelectorAll(".mermaid:not([data-done])");
     if (!nodes.length) return;
@@ -444,8 +444,8 @@
       fresh.forEach(fallbackMermaid);
       return;
     }
-    // mermaid 语法错误时不会抛异常，而是画一张自己的报错图。
-    // 对阅读者来说，源码比那张图有用得多，所以换回源码。
+    // A mermaid syntax error does not throw; it draws its own error graphic instead.
+    // For a reader the source is far more useful, so swap it back in.
     fresh.forEach((n) => {
       if (n.querySelector('[aria-roledescription="error"], .error-icon, .error-text')) {
         fallbackMermaid(n);
@@ -455,7 +455,7 @@
     });
   }
 
-  // 渲染失败就老实显示源码，绝不留白
+  // On failure show the source honestly; never leave a blank box
   function fallbackMermaid(n) {
     const src = n.dataset.src || n.textContent || "";
     const pre = document.createElement("pre");
@@ -473,7 +473,7 @@
     post({ cmd: "need-mermaid" });
   }
 
-  /* ==================== 渲染 ==================== */
+  /* ==================== rendering ==================== */
 
   function open(msg) {
     docPath = msg.path || "";
@@ -481,7 +481,7 @@
     relpathEl.textContent = msg.relPath || docPath;
     relpathEl.title = docPath;
     document.title = (msg.title || "mdv") + " — mdv";
-    paintInbox(); // 让收件箱里的「当前」高亮跟上
+    paintInbox(); // keep the inbox's "current" highlight in sync
 
     const frag = document.createDocumentFragment();
     els = (msg.blocks || []).map((html) => {
@@ -496,7 +496,7 @@
     applyTailDraft(msg.tailDraft);
     observeMermaid();
 
-    // 位置恢复优先级：本标签记住的位置 > 正在写入则跟到底 > 从头开始
+    // Restore order: this tab's remembered position > follow the tail if still writing > top
     const saved = tabScroll.get(activeTab);
     if (saved !== undefined) {
       setStick(false);
@@ -511,7 +511,7 @@
       jumpEl.hidden = true;
     }
     updateProgress();
-    // 位置恢复后布局要一两帧才确定（content-visibility），再同步一次大纲高亮
+    // Layout settles a frame or two after restoring (content-visibility), so sync the outline again
     requestAnimationFrame(() => requestAnimationFrame(syncOutlineActive));
   }
 
@@ -542,7 +542,7 @@
     }
 
     if (msg.total !== undefined && els.length !== msg.total) {
-      // 指令流和实际 DOM 对不上 —— 与其带着错误继续，不如整篇重来
+      // The instruction stream and the DOM disagree: start over rather than continue wrongly
       console.warn("块数量不一致，请求重载:", els.length, "!=", msg.total);
       post({ cmd: "resync" });
       return;
@@ -589,12 +589,12 @@
     els = [hint];
   }
 
-  /* ==================== 快速打开 ==================== */
+  /* ==================== quick open ==================== */
 
   let quickItems = [];
   let quickSel = 0;
   let quickTimer = 0;
-  let composing = false; // 中文输入法拼音组合期间不要触发筛选
+  let composing = false; // do not filter while a CJK IME is composing
 
   function openQuick() {
     quickEl.hidden = false;
@@ -660,7 +660,7 @@
   });
 
   quickInput.addEventListener("input", () => {
-    if (composing) return; // 等输入法上屏再筛，否则每敲一个拼音字母都闪一次
+    if (composing) return; // wait for the IME to commit, or every pinyin keystroke would flash
     clearTimeout(quickTimer);
     quickTimer = setTimeout(() => {
       post({ cmd: "quick", query: quickInput.value });
@@ -668,7 +668,7 @@
   });
 
   quickInput.addEventListener("keydown", (e) => {
-    // 输入法正在组合时，方向键和回车属于输入法，不能抢
+    // While composing, arrows and Enter belong to the IME; do not steal them
     if (e.isComposing || composing) return;
 
     if (e.key === "ArrowDown") { moveQuick(1); e.preventDefault(); }
@@ -693,7 +693,7 @@
     setTimeout(() => scheduleOutlineSync(), 30);
   }
 
-  /* ==================== 对外 API ==================== */
+  /* ==================== public API ==================== */
 
   window.mdv = {
     tabs: onTabs,
@@ -709,7 +709,7 @@
     empty,
     toast,
 
-    /// mermaid 脚本注入完成（由 Rust 在解压后调用）
+    /// Called by Rust once the mermaid script has been injected
     mermaidLoaded() {
       try {
         const dark = window.matchMedia("(prefers-color-scheme: dark)").matches;
@@ -726,7 +726,7 @@
     },
   };
 
-  /* ==================== 选区 → 引用 ==================== */
+  /* ==================== selection -> quote ==================== */
 
   function nearestBlock(node) {
     let n = node && node.nodeType === 3 ? node.parentNode : node;
@@ -746,11 +746,11 @@
 
     const blk = nearestBlock(sel.anchorNode);
     const index = blk ? els.indexOf(blk) : -1;
-    // 只报「第几块」，行号由 Rust 用当前文档状态查，永远不会过期
+    // Report only which block; Rust resolves the line numbers from current state, so they never go stale
     post({ cmd: "quote", index, text });
   }
 
-  /* ==================== 键位 ==================== */
+  /* ==================== keyboard ==================== */
 
   const LINE = 62;
 
@@ -799,7 +799,7 @@
     requestAnimationFrame(() => { if (atBottom()) setStick(true); });
   });
 
-  /* ==================== 启动 ==================== */
+  /* ==================== boot ==================== */
 
   function boot() {
     btnSide.classList.add("on");

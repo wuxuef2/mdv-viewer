@@ -1,0 +1,46 @@
+{
+  "assets/make_icon.py": {
+    "\"\"\"生成 mdv 的应用图标。": "\"\"\"Generate the mdv application icon.",
+    "设计意图：文字行 + 末尾一个琥珀色光标。": "Concept: lines of text with an amber caret at the end.",
+    "光是\"文档\"太普通；那个光标才是这个软件的独特之处 ——": "\"Document\" alone is unremarkable; the caret is what makes this product different --",
+    "它表示「这份报告正在被写」，也就是 mdv 存在的理由。": "it means \"this report is still being written\", which is why mdv exists.",
+    "分级画法（关键）：": "Tiered artwork (the important part):",
+    "  16/24/32px 用简化版（两条 + 光标），因为三条细条在这个尺寸下必然糊成一片；": "  16/24/32px use a simplified two-line version; three thin bars inevitably blur at that size.",
+    "  48px 以上用完整版（三条），细节才撑得开。": "  48px and up use the full three-line version, where the detail actually reads.",
+    "输出（assets/）：": "Outputs (assets/):",
+    "  icon-512.png       README / 发布页用": "  icon-512.png       for the README and the release page",
+    "  icon-256.png       中间尺寸": "  icon-256.png       intermediate size",
+    "  icon.ico           嵌入 exe；手工拼装的多帧容器，不同尺寸用不同画作": "  icon.ico           embedded in the exe; hand-assembled frames, one artwork per size",
+    "  icon-rgba.bin      64x64 原始 RGBA，运行时给窗口图标（免 PNG 解码依赖）": "  icon-rgba.bin      raw 64x64 RGBA for the window icon, so no PNG decoder is needed",
+    "# 调色板取自应用主题（web/style.css）": "# Palette taken from the app theme (web/style.css)",
+    "S = 4                 # 超采样倍数": "S = 4                 # supersampling factor",
+    "    \"\"\"画一张 1024 的主图。compact=True 时用简化版（少一条、更粗）。\"\"\"": "    \"\"\"Draw one 1024 master image. compact=True uses the simplified, chunkier version.\"\"\"",
+    "    \"\"\"手工拼 ICO 容器：每帧用自己的画作（Pillow 的 sizes= 只会重采样同一张）。\"\"\"": "    \"\"\"Assemble an ICO by hand so each frame keeps its own artwork (Pillow's sizes= only resamples one).\"\"\"",
+    "    # 窗口图标：Windows 标题栏 16px、任务栏 24–32px，用简化版 64 作源最稳": "    # Window icon: title bar is 16px, taskbar 24-32px, so the simplified 64px source is safest"
+  },
+  "assets/check_icon.py": {
+    "\"\"\"检查图标：既验证 ICO 容器能被解析，也把各尺寸按真实像素摊开看。": "\"\"\"Check the icon: verify the ICO container parses, and lay every size out at real pixel size.",
+    "上排浅底、下排深底，均为实际大小；底部是 16 与 32 的 8 倍放大。": "Top row on light, bottom row on dark, both at actual size; below that, 16px and 32px at 8x.",
+    "small = Image.open(OUT / \"icon-512.png\").convert(\"RGBA\")  # 占位，下面按 compact 重画": "small = Image.open(OUT / \"icon-512.png\").convert(\"RGBA\")  # placeholder; redrawn compact below",
+    "# 1) 容器是否合法：让 Pillow 解析我们手工拼的 ICO": "# 1) Is the container valid? Let Pillow parse the hand-assembled ICO",
+    "print(\"ICO 内帧:\", sizes_in_ico)": "print(\"ICO frames:\", sizes_in_ico)",
+    "    \"\"\"按 ics 里的分级规则取画作。\"\"\"": "    \"\"\"Pick the artwork for a size, following the same tiering as the ICO.\"\"\""
+  },
+  "scripts/live-test.ps1": {
+    "# mdv 流式渲染验收脚本": "# mdv streaming acceptance test",
+    "# 用真实的「agent 边写文件」行为来验证两件事：": "# Replays real \"an agent writes a file while you read it\" traffic to check two things:",
+    "#   场景 A：文档正在被写（末尾无换行）→ 应当自动跟随到底部，像 tail -f": "#   Scenario A: the file is still being written (no trailing newline) -> follow the tail like tail -f",
+    "#   场景 B：在读一份已完成的报告 → 追加内容时**不得打断阅读**，只提示「↓ N 条更新」": "#   Scenario B: reading a finished report -> appending must **not** disturb reading, only show \"N updates\"",
+    "# 用法：pwsh -File scripts/live-test.ps1": "# Usage: pwsh -File scripts/live-test.ps1",
+    "if (!(Test-Path $exe)) { throw \"先 cargo build：找不到 $exe\" }": "if (!(Test-Path $exe)) { throw \"run cargo build first: $exe not found\" }",
+    "    if (!$p) { Write-Output \"  [shot] mdv 不在运行\"; return }": "    if (!$p) { Write-Output \"  [shot] mdv is not running\"; return }",
+    "    if ($w -le 0 -or $ht -le 0) { Write-Output \"  [shot] 窗口矩形无效\"; return }": "    if ($w -le 0 -or $ht -le 0) { Write-Output \"  [shot] invalid window rect\"; return }",
+    "    if (!$p) { throw \"mdv 未能启动，看 $OutDir\\mdv.err.log\" }": "    if (!$p) { throw \"mdv did not start; see $OutDir\\mdv.err.log\" }",
+    "# ---------------- 场景 A：文档正在被写，应当自动跟随 ----------------": "# ---------------- Scenario A: file still being written, should follow ----------------",
+    "Write-Output \"== 场景 A：正在写入的文档（无末尾换行 → 跟随模式）==\"": "Write-Output \"== Scenario A: a document being written (no trailing newline -> follow mode) ==\"",
+    "# ---------------- 场景 B：在读已完成报告，追加时不得打扰 ----------------": "# ---------------- Scenario B: reading a finished report, appends must not disturb ----------------",
+    "Write-Output \"== 场景 B：阅读中追加内容（应停在原位 + 出现「↓ N 条更新」）==\"": "Write-Output \"== Scenario B: appending while reading (should stay put and show the update pill) ==\"",
+    "Write-Output \"== stderr（应只有 libpng 图标警告）==\"": "Write-Output \"== stderr (only libpng icon warnings expected) ==\"",
+    "Write-Output \"== 完成 ==\"": "Write-Output \"== done ==\""
+  }
+}

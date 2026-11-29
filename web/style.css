@@ -54,7 +54,7 @@ html, body {
 
 body { display: flex; flex-direction: column; overflow: hidden; }
 
-/* ==================== 标签栏 ==================== */
+/* ==================== tab strip ==================== */
 #tabs {
   flex: 0 0 auto;
   display: flex;
@@ -154,14 +154,14 @@ body { display: flex; flex-direction: column; overflow: hidden; }
 #tabtools button:hover { background: var(--bg-hover); color: var(--fg-strong); }
 #tabtools button.on { color: var(--accent); }
 
-/* ==================== 主体 ==================== */
+/* ==================== main layout ==================== */
 #body {
   flex: 1 1 auto;
   display: flex;
   min-height: 0;
 }
 
-/* ---------- 大纲侧栏 ---------- */
+/* ---------- outline sidebar ---------- */
 #side {
   flex: 0 0 var(--side-w);
   width: var(--side-w);
@@ -182,7 +182,7 @@ body.side-off #side { display: none; }
   color: var(--fg-dim);
 }
 
-/* ---------- 收件箱 ---------- */
+/* ---------- inbox ---------- */
 #inbox {
   flex: 0 1 auto;
   max-height: 42%;
@@ -295,7 +295,7 @@ body.side-off #side { display: none; }
   opacity: .7;
 }
 
-/* ---------- 正文滚动区 ---------- */
+/* ---------- content scroller ---------- */
 #scroller {
   flex: 1 1 auto;
   min-width: 0;
@@ -351,10 +351,10 @@ body.side-off #side { display: none; }
   hanging-punctuation: allow-end;
 }
 
-/* 大文档：让浏览器跳过不可见块的排版（等价于免费的虚拟滚动） */
+/* Big documents: let the browser skip layout for offscreen blocks (free virtual scrolling) */
 .blk { content-visibility: auto; contain-intrinsic-size: auto 60px; }
 
-/* ==================== 排版 ==================== */
+/* ==================== typography ==================== */
 .prose > .blk > :first-child { margin-top: 0; }
 
 h1, h2, h3, h4 {
@@ -470,7 +470,7 @@ img { max-width: 100%; border-radius: 6px; }
 sup { font-size: .72em; line-height: 0; }
 
 /* ---------- mermaid ---------- */
-/* 渲染前的占位：先原文显示，绝不空白 */
+/* Placeholder before rendering: show the source, never a blank box */
 .mermaid:not([data-done]) {
   margin: 1.2em 0;
   padding: 13px 15px;
@@ -494,10 +494,10 @@ sup { font-size: .72em; line-height: 0; }
 .mermaid-done svg { max-width: 100%; height: auto; }
 pre.mermaid-failed { margin: 1.2em 0; }
 
-/* ---------- 公式（KaTeX 尚未接入）---------- */
-/* comrak 会把 $x$ 渲染成 <span data-math-style>，分隔符是丢掉的。
-   在接入 KaTeX 之前，至少把 $ 显示回来，让人看出这是未渲染的公式，
-   而不是一段莫名其妙的斜体字。 */
+/* ---------- math (KaTeX not wired up yet) ---------- */
+/* comrak renders $x$ as <span data-math-style> and drops the delimiters.
+   Until KaTeX is wired up we at least draw the $ back, so it reads as unrendered math
+   instead of an unexplained italic run. */
 [data-math-style] {
   font-family: var(--font-mono);
   font-size: .9em;
@@ -517,7 +517,7 @@ pre.mermaid-failed { margin: 1.2em 0; }
 [data-math-style="display"]::before,
 [data-math-style="display"]::after { content: "$$"; }
 
-/* 正在写入的尾块 */
+/* The tail block that is still being written */
 .blk.draft-tail::after {
   content: "▍";
   color: var(--accent);
@@ -526,7 +526,7 @@ pre.mermaid-failed { margin: 1.2em 0; }
 }
 @keyframes blink { 0%, 49% { opacity: 1 } 50%, 100% { opacity: 0 } }
 
-/* ==================== 浮层 ==================== */
+/* ==================== overlays ==================== */
 #jump {
   position: fixed;
   right: 22px;
@@ -560,7 +560,7 @@ pre.mermaid-failed { margin: 1.2em 0; }
   pointer-events: none;
 }
 
-/* 快速打开 */
+/* quick open */
 #quick {
   position: fixed;
   top: 12vh;

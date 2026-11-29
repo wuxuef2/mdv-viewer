@@ -1,18 +1,18 @@
-"""生成 mdv 的应用图标。
+"""Generate the mdv application icon.
 
-设计意图：文字行 + 末尾一个琥珀色光标。
-光是"文档"太普通；那个光标才是这个软件的独特之处 ——
-它表示「这份报告正在被写」，也就是 mdv 存在的理由。
+Concept: lines of text with an amber caret at the end.
+"Document" alone is unremarkable; the caret is what makes this product different --
+it means "this report is still being written", which is why mdv exists.
 
-分级画法（关键）：
-  16/24/32px 用简化版（两条 + 光标），因为三条细条在这个尺寸下必然糊成一片；
-  48px 以上用完整版（三条），细节才撑得开。
+Tiered artwork (the important part):
+  16/24/32px use a simplified two-line version; three thin bars inevitably blur at that size.
+  48px and up use the full three-line version, where the detail actually reads.
 
-输出（assets/）：
-  icon-512.png       README / 发布页用
-  icon-256.png       中间尺寸
-  icon.ico           嵌入 exe；手工拼装的多帧容器，不同尺寸用不同画作
-  icon-rgba.bin      64x64 原始 RGBA，运行时给窗口图标（免 PNG 解码依赖）
+Outputs (assets/):
+  icon-512.png       for the README and the release page
+  icon-256.png       intermediate size
+  icon.ico           embedded in the exe; hand-assembled frames, one artwork per size
+  icon-rgba.bin      raw 64x64 RGBA for the window icon, so no PNG decoder is needed
 """
 
 import struct
@@ -21,14 +21,14 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 
-# 调色板取自应用主题（web/style.css）
+# Palette taken from the app theme (web/style.css)
 BG_TOP = (0x1E, 0x22, 0x2A)
 BG_BOTTOM = (0x12, 0x14, 0x1A)
 BAR = (0xE6, 0xEB, 0xF3)
 ACCENT = (0xFF, 0xB4, 0x54)
 
 OUT = Path(__file__).resolve().parent
-S = 4                 # 超采样倍数
+S = 4                 # supersampling factor
 BASE = 1024
 N = BASE * S
 
@@ -49,7 +49,7 @@ def vertical_gradient(size: int, top, bottom) -> Image.Image:
 
 
 def render(compact: bool) -> Image.Image:
-    """画一张 1024 的主图。compact=True 时用简化版（少一条、更粗）。"""
+    """Draw one 1024 master image. compact=True uses the simplified, chunkier version."""
     canvas = Image.new("RGBA", (N, N), (0, 0, 0, 0))
     canvas.paste(vertical_gradient(N, BG_TOP, BG_BOTTOM).convert("RGBA"), (0, 0), squircle_mask(N))
 
@@ -107,7 +107,7 @@ def png_bytes(img: Image.Image, size: int) -> bytes:
 
 
 def write_ico(path: Path, frames: list[tuple[int, Image.Image]]) -> None:
-    """手工拼 ICO 容器：每帧用自己的画作（Pillow 的 sizes= 只会重采样同一张）。"""
+    """Assemble an ICO by hand so each frame keeps its own artwork (Pillow's sizes= only resamples one)."""
     blobs = [(size, png_bytes(img, size)) for size, img in frames]
     header = struct.pack("<HHH", 0, 1, len(blobs))
     offset = len(header) + 16 * len(blobs)
@@ -137,7 +137,7 @@ def main() -> None:
         ],
     )
 
-    # 窗口图标：Windows 标题栏 16px、任务栏 24–32px，用简化版 64 作源最稳
+    # Window icon: title bar is 16px, taskbar 24-32px, so the simplified 64px source is safest
     (OUT / "icon-rgba.bin").write_bytes(small.resize((64, 64), Image.LANCZOS).tobytes())
 
     for name in ("icon-512.png", "icon-256.png", "icon.ico", "icon-rgba.bin"):

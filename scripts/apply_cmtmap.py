@@ -36,7 +36,9 @@ def main() -> int:
             problems.append(f"missing file: {rel}")
             continue
 
-        original = path.read_text(encoding="utf-8")
+        raw = path.read_bytes()
+        had_bom = raw.startswith(b"\xef\xbb\xbf")
+        original = raw.decode("utf-8-sig" if had_bom else "utf-8")
         lines = original.split("\n")
         hits = 0
 
@@ -54,7 +56,10 @@ def main() -> int:
         total_hits += hits
 
         if not check_only and updated != original:
-            path.write_text(updated, encoding="utf-8", newline="")
+            data = updated.encode("utf-8")
+            if had_bom:
+                data = b"\xef\xbb\xbf" + data
+            path.write_bytes(data)
 
         left = [ln for ln in updated.split("\n") if CJK.search(ln)]
         print(f"{rel:38} replaced {hits:3}   remaining CJK lines {len(left):3}")

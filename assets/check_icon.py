@@ -1,6 +1,6 @@
-"""检查图标：既验证 ICO 容器能被解析，也把各尺寸按真实像素摊开看。
+"""Check the icon: verify the ICO container parses, and lay every size out at real pixel size.
 
-上排浅底、下排深底，均为实际大小；底部是 16 与 32 的 8 倍放大。
+Top row on light, bottom row on dark, both at actual size; below that, 16px and 32px at 8x.
 """
 
 from pathlib import Path
@@ -9,7 +9,7 @@ from PIL import Image
 
 OUT = Path(__file__).resolve().parent
 full = Image.open(OUT / "icon-512.png").convert("RGBA")
-small = Image.open(OUT / "icon-512.png").convert("RGBA")  # 占位，下面按 compact 重画
+small = Image.open(OUT / "icon-512.png").convert("RGBA")  # placeholder; redrawn compact below
 import importlib.util
 
 spec = importlib.util.spec_from_file_location("mk", OUT / "make_icon.py")
@@ -17,10 +17,10 @@ mk = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mk)
 small = mk.render(compact=True)
 
-# 1) 容器是否合法：让 Pillow 解析我们手工拼的 ICO
+# 1) Is the container valid? Let Pillow parse the hand-assembled ICO
 ico = Image.open(OUT / "icon.ico")
 sizes_in_ico = sorted(ico.ico.sizes()) if hasattr(ico, "ico") else ico.info.get("sizes", [])
-print("ICO 内帧:", sizes_in_ico)
+print("ICO frames:", sizes_in_ico)
 
 sizes = [16, 24, 32, 48, 64, 128]
 pad = 14
@@ -32,7 +32,7 @@ sheet = Image.new("RGB", (max(row_w, 32 * 8 * 2 + pad * 3), row_h * 2 + zoom_h +
 
 
 def art(size: int) -> Image.Image:
-    """按 ics 里的分级规则取画作。"""
+    """Pick the artwork for a size, following the same tiering as the ICO."""
     src = small if size <= 32 else full
     return src.resize((size, size), Image.LANCZOS)
 
