@@ -63,6 +63,16 @@
   }
 
   function decorate(el) {
+    // mermaid 代码块换成占位容器：先原文显示，等真的渲染成图再替换
+    el.querySelectorAll("pre > code.language-mermaid").forEach((code) => {
+      const pre = code.parentElement;
+      const box = document.createElement("div");
+      box.className = "mermaid";
+      box.dataset.src = code.textContent;
+      box.textContent = code.textContent;
+      pre.replaceWith(box);
+    });
+
     el.querySelectorAll("table").forEach((t) => {
       const p = t.parentElement;
       if (p && p.classList.contains("table-wrap")) return;
@@ -304,7 +314,8 @@
 
     // 直接用「标题块自身的位置」和内容区可视顶比较，
     // 而不是先算可见块下标 —— 后者会被面包屑和 content-visibility 干扰。
-    const base = scroller.getBoundingClientRect().top + 14;
+    // 上浮 76px 是为了让「正好贴在顶部的标题」算作当前章节，而不是上一节。
+    const base = scroller.getBoundingClientRect().top + 76;
     let best = 0;
     for (let i = 0; i < outline.length; i++) {
       const el = els[outline[i].block];
@@ -318,6 +329,83 @@
     }
     const act = nodes[best];
     if (act && act.scrollIntoView) act.scrollIntoView({ block: "nearest" });
+  }
+
+  /* ==================== mermaid ==================== */
+
+  let mermaidRequested = false;
+  let mermaidObserver = null;
+  const pendingMermaid = [];
+
+  function mermaidObserverInit() {
+    if (mermaidObserver) return mermaidObserver;
+    mermaidObserver = new IntersectionObserver(
+      (entries) => {
+        const hit = entries.filter((e) => e.isIntersecting).map((e) => e.target);
+        hit.forEach((n) => mermaidObserver.unobserve(n));
+        if (hit.length) queueMermaid(hit);
+      },
+      // 提前 800px 就开始渲染，滚到的时候已经画好了
+      { root: scroller, rootMargin: "800px" }
+    );
+    return mermaidObserver;
+  }
+
+  // 只观察视口附近的图：content-visibility 下远处的块没有布局，mermaid 量不出尺寸
+  function observeMermaid() {
+    const nodes = docEl.querySelectorAll(".mermaid:not([data-done])");
+    if (!nodes.length) return;
+    const obs = mermaidObserverInit();
+    nodes.forEach((n) => obs.observe(n));
+  }
+
+  function queueMermaid(nodes) {
+    if (!window.mermaid) {
+      pendingMermaid.push(...nodes);
+      requestMermaid();
+      return;
+    }
+    runMermaid(nodes);
+  }
+
+  async function runMermaid(nodes) {
+    const fresh = nodes.filter((n) => n.isConnected && !n.dataset.done);
+    if (!fresh.length) return;
+    fresh.forEach((n) => { n.dataset.done = "1"; });
+    try {
+      await window.mermaid.run({ nodes: fresh, suppressErrors: true });
+    } catch (e) {
+      console.error("mermaid 渲染失败", e);
+      fresh.forEach(fallbackMermaid);
+      return;
+    }
+    // mermaid 语法错误时不会抛异常，而是画一张自己的报错图。
+    // 对阅读者来说，源码比那张图有用得多，所以换回源码。
+    fresh.forEach((n) => {
+      if (n.querySelector('[aria-roledescription="error"], .error-icon, .error-text')) {
+        fallbackMermaid(n);
+      } else {
+        n.classList.add("mermaid-done");
+      }
+    });
+  }
+
+  // 渲染失败就老实显示源码，绝不留白
+  function fallbackMermaid(n) {
+    const src = n.dataset.src || n.textContent || "";
+    const pre = document.createElement("pre");
+    pre.className = "mermaid-failed";
+    pre.dataset.lang = "mermaid";
+    const code = document.createElement("code");
+    code.textContent = src;
+    pre.appendChild(code);
+    n.replaceChildren(pre);
+  }
+
+  function requestMermaid() {
+    if (mermaidRequested) return;
+    mermaidRequested = true;
+    post({ cmd: "need-mermaid" });
   }
 
   /* ==================== 渲染 ==================== */
@@ -340,6 +428,7 @@
     revEl.textContent = "rev " + (msg.rev || 0);
     renderOutline(msg.outline);
     applyTailDraft(msg.tailDraft);
+    observeMermaid();
 
     // 位置恢复优先级：本标签记住的位置 > 正在写入则跟到底 > 从头开始
     const saved = tabScroll.get(activeTab);
@@ -396,6 +485,7 @@
     revEl.textContent = "rev " + (msg.rev || 0);
     applyTailDraft(msg.tailDraft);
     if (msg.outline) renderOutline(msg.outline);
+    observeMermaid();
 
     if (stick) {
       scrollToBottom();
@@ -551,6 +641,22 @@
     quick: renderQuick,
     empty,
     toast,
+
+    /// mermaid 脚本注入完成（由 Rust 在解压后调用）
+    mermaidLoaded() {
+      try {
+        const dark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+        window.mermaid.initialize({
+          startOnLoad: false,
+          theme: dark ? "dark" : "default",
+          securityLevel: "strict",
+          fontFamily: "Microsoft YaHei UI, Segoe UI, sans-serif",
+        });
+      } catch (e) {
+        console.error("mermaid 初始化失败", e);
+      }
+      if (pendingMermaid.length) runMermaid(pendingMermaid.splice(0));
+    },
   };
 
   /* ==================== 选区 → 引用 ==================== */

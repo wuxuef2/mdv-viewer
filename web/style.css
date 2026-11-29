@@ -397,6 +397,54 @@ td code { white-space: nowrap; }
 img { max-width: 100%; border-radius: 6px; }
 sup { font-size: .72em; line-height: 0; }
 
+/* ---------- mermaid ---------- */
+/* 渲染前的占位：先原文显示，绝不空白 */
+.mermaid:not([data-done]) {
+  margin: 1.2em 0;
+  padding: 13px 15px;
+  background: var(--code-bg);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  white-space: pre;
+  overflow-x: auto;
+  color: var(--fg-dim);
+}
+.mermaid-done {
+  margin: 1.3em 0;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  text-align: center;
+  overflow-x: auto;
+}
+.mermaid-done svg { max-width: 100%; height: auto; }
+pre.mermaid-failed { margin: 1.2em 0; }
+
+/* ---------- 公式（KaTeX 尚未接入）---------- */
+/* comrak 会把 $x$ 渲染成 <span data-math-style>，分隔符是丢掉的。
+   在接入 KaTeX 之前，至少把 $ 显示回来，让人看出这是未渲染的公式，
+   而不是一段莫名其妙的斜体字。 */
+[data-math-style] {
+  font-family: var(--font-mono);
+  font-size: .9em;
+  white-space: pre-wrap;
+  color: color-mix(in srgb, var(--fg) 88%, var(--accent));
+}
+[data-math-style]::before,
+[data-math-style]::after {
+  content: "$";
+  opacity: .5;
+}
+[data-math-style="display"] {
+  display: block;
+  text-align: center;
+  margin: 1.1em 0;
+}
+[data-math-style="display"]::before,
+[data-math-style="display"]::after { content: "$$"; }
+
 /* 正在写入的尾块 */
 .blk.draft-tail::after {
   content: "▍";

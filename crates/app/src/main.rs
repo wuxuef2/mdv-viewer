@@ -329,6 +329,23 @@ fn main() -> Result<()> {
                         );
                     }
 
+                    Some("need-mermaid") => {
+                        // 文档里出现了 mermaid 块才注入，避免每次启动都解析 5.5MB 脚本
+                        match web::mermaid_js() {
+                            Some(js) => {
+                                push(&webview, js);
+                                push(&webview, "window.mdv.mermaidLoaded()");
+                            }
+                            None => push(
+                                &webview,
+                                &format!(
+                                    "window.mdv.toast({})",
+                                    js_string("图表渲染器解压失败")
+                                ),
+                            ),
+                        }
+                    }
+
                     Some("copy") => {
                         let text = value
                             .get("text")
