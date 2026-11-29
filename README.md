@@ -1,4 +1,10 @@
-# mdv
+<p align="center">
+  <img src="assets/icon-256.png" width="112" alt="mdv">
+</p>
+
+<h1 align="center">mdv</h1>
+
+<p align="center">面向 agent 工作流的 Markdown 报告阅读器</p>
 
 一个用 Rust 写的 Markdown 报告阅读器，专为「代码不再是手写的，但报告要自己读」这个新工作方式做的。
 
@@ -45,6 +51,8 @@ cargo build --release
 
 需要 Rust stable + MSVC 工具链；运行依赖系统自带的 WebView2（Win10/11 默认已有）。
 
+编译 exe 图标会调用 Windows SDK 的 `rc.exe`（装了 Visual Studio 就有）；找不到会打一条 warning 并跳过，不影响构建。
+
 **没有 npm，没有 node_modules，没有前端构建步骤。** 前端是三个静态文件（`web/index.html`、`web/app.js`、`web/style.css`），由 `include_str!` 内联进二进制。
 
 ### 用法
@@ -87,8 +95,10 @@ crates/core/     纯逻辑，无 UI 依赖，46 个单元测试
 
 crates/app/      wry + tao 窗口壳、IPC、标签页管理、单实例转发
   single.rs      已运行时把文件交接给常驻实例，自己退出
+  build.rs       调 rc.exe 把 assets/icon.ico 编进 exe 资源
 web/             零框架前端：贴 DOM、保持滚动位置、mermaid、键位
   vendor/        mermaid 的 gzip 产物（构建期内联）
+assets/          应用图标（make_icon.py 生成，分级画法：小尺寸用简化版）
 ```
 
 数据流：
