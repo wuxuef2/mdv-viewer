@@ -29,6 +29,10 @@ use wry::WebViewBuilder;
 /// Scan depth and file cap for quick open: enough to be useful, small enough not to stall startup.
 const SCAN_DEPTH: usize = 4;
 const SCAN_LIMIT: usize = 3000;
+/// Plain-text files quick open offers on top of the reports. A log lives next to
+/// the report that talks about it, so both belong in the same picker; the cap
+/// keeps a directory of dumps from slowing the scan down.
+const PLAIN_LIMIT: usize = 2000;
 /// How many reports the inbox lists at most
 const INBOX_LIMIT: usize = 60;
 
@@ -281,7 +285,9 @@ fn main() -> Result<()> {
     }
 
     let root = scan_root(&args);
-    let catalog = inbox::scan_markdown(&root, SCAN_DEPTH, SCAN_LIMIT);
+    // Quick open lists logs too: a report and the log it describes are read in the
+    // same window, and before this a .log could only be opened from the command line.
+    let catalog = inbox::scan_readable(&root, SCAN_DEPTH, SCAN_LIMIT, PLAIN_LIMIT);
 
     let mut app = App::new(root, catalog);
 

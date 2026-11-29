@@ -68,6 +68,8 @@ mdv                                # open the newest .md in the current director
 
 **Single instance:** while mdv is running, `mdv other.md` does not open a new window. It adds the file to the existing window, switches to it and exits (61ms). That is exactly what an agent should call when it finishes a report.
 
+**Quick open** (`Ctrl+P`) filters everything under the scan root by file name or path. Logs and plain text are in the same list as the reports: the `.log` behind the report you are reading is one keystroke away.
+
 ### Find
 
 `Ctrl+F` (or `/`) opens a find bar. `Enter` / `Shift+Enter` step through the matches, `Esc` closes it.
@@ -126,7 +128,7 @@ Limits, stated plainly: unified only (no side-by-side), read-only, no hunk foldi
 | `g` / `G` | Top / bottom (and resume following) |
 | `f` | Toggle follow mode |
 | `y` | Copy the selection as an `@path:lines` quote |
-| `Ctrl+P` | Quick open (filter by name or path) |
+| `Ctrl+P` | Quick open: reports, logs and plain text (filter by name or path) |
 | `Ctrl+B` | Show/hide the sidebar |
 | `Ctrl+W` | Close the current tab |
 | `Ctrl+Tab` / `Ctrl+Shift+Tab` | Cycle tabs |
@@ -141,7 +143,7 @@ crates/core/     pure logic, no UI dependencies, 46 unit tests
   doc.rs         reread -> change detection -> Patch
   quote.rs       selection -> @path:lines quote
   watch.rs       notify plus a coalescing window (150ms quiet, 400ms cap)
-  inbox.rs       Markdown inventory for the inbox and quick open
+  inbox.rs       file inventory for the inbox (Markdown) and quick open (plus plain text)
 
 crates/app/      wry + tao shell, IPC, tab management, single-instance forwarding
   single.rs      hands files to the resident instance, then exits

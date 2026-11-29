@@ -22,7 +22,7 @@
       "jump.suffix": "条更新",
 
       "quick.placeholder": "输入文件名或路径筛选…（↑↓ 选择，Enter 打开，Esc 关闭）",
-      "quick.noMatch": "没有匹配的 Markdown 文件",
+      "quick.noMatch": "没有匹配的文件",
 
       "inbox.empty": "（这个目录里还没有 .md）",
       "inbox.justNow": "刚刚",
@@ -85,7 +85,7 @@
       "jump.suffix": "updates",
 
       "quick.placeholder": "Filter by file name or path… (↑↓ to select, Enter to open, Esc to close)",
-      "quick.noMatch": "No matching Markdown files",
+      "quick.noMatch": "No matching files",
 
       "inbox.empty": "(no .md files in this directory yet)",
       "inbox.justNow": "just now",

@@ -1,6 +1,8 @@
-//! Directory scanning: find every Markdown file.
+//! Directory scanning: find every file worth showing.
 //!
-//! Currently serves Ctrl+P quick open; the inbox reuses it too.
+//! The inbox lists reports only, but quick open also offers logs and plain text,
+//! because those are opened from the same window and typing their path on the
+//! command line was the only way to reach them before.
 
 use std::path::{Path, PathBuf};
 
@@ -22,14 +24,56 @@ const SKIP_DIRS: &[&str] = &[
 
 /// Collect Markdown files recursively.
 pub fn scan_markdown(root: &Path, max_depth: usize, max_files: usize) -> Vec<PathBuf> {
-    let mut out = Vec::new();
-    walk(root, 0, max_depth, max_files, &mut out);
+    scan(root, max_depth, max_files, 0)
+}
+
+/// Collect Markdown plus plain-text files, the two things this app can display.
+///
+/// Reports and logs get separate budgets so that a directory of dumps cannot
+/// crowd the reports out of quick open: whatever the tree looks like, the
+/// `.md` files are found first.
+pub fn scan_readable(
+    root: &Path,
+    max_depth: usize,
+    max_markdown: usize,
+    max_plain: usize,
+) -> Vec<PathBuf> {
+    scan(root, max_depth, max_markdown, max_plain)
+}
+
+fn scan(root: &Path, max_depth: usize, max_markdown: usize, max_plain: usize) -> Vec<PathBuf> {
+    let mut found = Found {
+        markdown: Vec::new(),
+        plain: Vec::new(),
+        max_markdown,
+        max_plain,
+    };
+    walk(root, 0, max_depth, &mut found);
+
+    let mut out = found.markdown;
+    out.extend(found.plain);
     out.sort();
+    out.dedup();
     out
 }
 
-fn walk(dir: &Path, depth: usize, max_depth: usize, max_files: usize, out: &mut Vec<PathBuf>) {
-    if depth > max_depth || out.len() >= max_files {
+/// Everything a scan has collected so far, and how much of each kind is still wanted.
+struct Found {
+    markdown: Vec<PathBuf>,
+    plain: Vec<PathBuf>,
+    max_markdown: usize,
+    max_plain: usize,
+}
+
+impl Found {
+    /// Both budgets full: the rest of the tree has nothing left to give.
+    fn full(&self) -> bool {
+        self.markdown.len() >= self.max_markdown && self.plain.len() >= self.max_plain
+    }
+}
+
+fn walk(dir: &Path, depth: usize, max_depth: usize, found: &mut Found) {
+    if depth > max_depth || found.full() {
         return;
     }
     let Ok(entries) = std::fs::read_dir(dir) else {
@@ -37,7 +81,7 @@ fn walk(dir: &Path, depth: usize, max_depth: usize, max_files: usize, out: &mut 
     };
 
     for entry in entries.flatten() {
-        if out.len() >= max_files {
+        if found.full() {
             return;
         }
         let path = entry.path();
@@ -48,9 +92,13 @@ fn walk(dir: &Path, depth: usize, max_depth: usize, max_files: usize, out: &mut 
             if name.starts_with('.') || SKIP_DIRS.iter().any(|s| *s == name) {
                 continue;
             }
-            walk(&path, depth + 1, max_depth, max_files, out);
+            walk(&path, depth + 1, max_depth, found);
         } else if is_markdown(&path) {
-            out.push(path);
+            if found.markdown.len() < found.max_markdown {
+                found.markdown.push(path);
+            }
+        } else if crate::plain::is_plain_path(&path) && found.plain.len() < found.max_plain {
+            found.plain.push(path);
         }
     }
 }
@@ -196,6 +244,41 @@ mod tests {
     fn match_returns_nothing_when_absent() {
         let files = vec![PathBuf::from("a.md")];
         assert!(match_paths(&files, "zzz", 10).is_empty());
+    }
+
+    #[test]
+    fn scan_readable_adds_logs_without_crowding_out_reports() {
+        let root = std::env::current_dir()
+            .unwrap()
+            .join(format!("mdv-scan-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("logs")).unwrap();
+
+        std::fs::write(root.join("report.md"), "# report\n").unwrap();
+        std::fs::write(root.join("logs/run.log"), "INFO ok\n").unwrap();
+        std::fs::write(root.join("logs/tail.txt"), "text\n").unwrap();
+        std::fs::write(root.join("Cargo.toml"), "[package]\n").unwrap();
+
+        // The inbox stays a list of reports: no logs, no stray formats
+        let md = scan_markdown(&root, 3, 100);
+        assert_eq!(md.len(), 1, "only the .md counts for the inbox");
+        assert!(is_markdown(&md[0]));
+
+        // Quick open gets both kinds
+        let all = scan_readable(&root, 3, 100, 100);
+        assert_eq!(all.len(), 3, "report, log and txt; not Cargo.toml");
+        assert!(all.iter().any(|p| p.ends_with("run.log")));
+        assert!(all.iter().any(|p| p.ends_with("tail.txt")));
+
+        // Logs have their own budget, so a report is still found when it runs out
+        let reports_first = scan_readable(&root, 3, 100, 1);
+        assert_eq!(reports_first.len(), 2);
+        assert!(
+            reports_first.iter().any(|p| p.ends_with("report.md")),
+            "the plain-text budget running out must not cost us the report"
+        );
+
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

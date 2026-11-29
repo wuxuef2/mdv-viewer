@@ -2,6 +2,12 @@
 
 <p><b>English</b> · <a href="CHANGELOG.zh-CN.md">简体中文</a></p>
 
+## Unreleased
+
+### Reading
+
+- **Quick open finds logs too**: `Ctrl+P` lists `.log` / `.txt` / `.jsonl` and the other plain-text formats next to the reports, instead of a log being reachable only from the command line. Plain text has its own scan budget, so a directory full of dumps cannot push the `.md` files out of the list.
+
 ## v0.1.0 — first release
 
 A Markdown report viewer in Rust, built for the "code is no longer hand-written, but the reports still have to be read" workflow.
