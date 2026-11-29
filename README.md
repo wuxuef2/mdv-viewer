@@ -123,7 +123,7 @@ file changes -> notify (coalesced) -> reparse -> block hash diff -> instructions
 
 Working conventions live in **[AGENTS.md](AGENTS.md)** ([中文](AGENTS.zh-CN.md)) and are the source of truth for anyone touching this repo:
 
-- **Code comments and commit messages are English**; the application UI, the runtime diagnostics and the CJK test fixtures stay Chinese on purpose.
+- **Code comments, commit messages and developer diagnostics are English**; the interface ships in both Chinese and English; the CJK test fixtures stay Chinese on purpose.
 - Commit messages follow Conventional Commits, one logical change per commit.
 - Every reader-facing document ships as an English/Chinese pair, cross-linked at the top; changing one side means changing the other in the same commit.
 - Comments are not retyped by hand when translating: `scripts/apply_cmtmap.py` applies an exact-line map (`scripts/cmtmap-*.json`) so the code is provably untouched.

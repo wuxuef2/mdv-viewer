@@ -42,10 +42,15 @@ def main() -> int:
         lines = original.split("\n")
         hits = 0
 
+        # Compare with the trailing CR stripped, so a file that picked up CRLF
+        # (Windows editors, Python text-mode writes) can still be matched.
+        def key(line: str) -> str:
+            return line[:-1] if line.endswith("\r") else line
+
         for old, new in pairs.items():
             found = False
             for i, line in enumerate(lines):
-                if line == old:
+                if key(line) == old:
                     lines[i] = new
                     found = True
                     hits += 1

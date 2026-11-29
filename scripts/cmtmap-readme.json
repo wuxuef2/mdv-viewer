@@ -1,0 +1,8 @@
+{
+  "README.md": {
+    "- **Code comments and commit messages are English**; the application UI, the runtime diagnostics and the CJK test fixtures stay Chinese on purpose.": "- **Code comments, commit messages and developer diagnostics are English**; the interface ships in both Chinese and English; the CJK test fixtures stay Chinese on purpose."
+  },
+  "README.zh-CN.md": {
+    "- **代码注释与提交信息用英文**；界面文案、运行期诊断、CJK 测试数据刻意保持中文。": "- **代码注释、提交信息与开发者诊断用英文**；界面文案中英双语；CJK 测试数据刻意保持中文。"
+  }
+}

@@ -85,6 +85,9 @@ instance — is built on that one pipeline.
 - **`cl.exe` is not on PATH, but `rc.exe` is available** in the Windows SDK, which
   is why `crates/app/build.rs` calls `rc.exe` and hands the `.res` to the linker
   instead of depending on `embed-resource`.
+- Python text-mode `read_text`/`write_text` rewrites `\n` as `\r\n` on Windows.
+  That silently broke the line-matching tool in this repo; use
+  `read_bytes`/`write_bytes` whenever a byte-exact comparison matters.
 - A spawned GUI process keeps the parent's stdout pipe open; redirect its stdio or
   the calling shell hangs.
 

@@ -1,0 +1,8 @@
+{
+  "AGENTS.md": {
+    "- A spawned GUI process keeps the parent's stdout pipe open; redirect its stdio or": "- Python text-mode `read_text`/`write_text` rewrites `\\n` as `\\r\\n` on Windows.\n  That silently broke the line-matching tool in this repo; use\n  `read_bytes`/`write_bytes` whenever a byte-exact comparison matters.\n- A spawned GUI process keeps the parent's stdout pipe open; redirect its stdio or"
+  },
+  "AGENTS.zh-CN.md": {
+    "- 派生出的 GUI 进程会一直占着父进程的 stdout 管道；不重定向它的 stdio，调用方的 shell 就会挂住。": "- **Python 文本模式的 `read_text`/`write_text` 在 Windows 上会把 `\\n` 改写成 `\\r\\n`。**\n  这次它悄悄让按行匹配的工具失效了；凡是要逐字节比对，就用 `read_bytes`/`write_bytes`。\n- 派生出的 GUI 进程会一直占着父进程的 stdout 管道；不重定向它的 stdio，调用方的 shell 就会挂住。"
+  }
+}

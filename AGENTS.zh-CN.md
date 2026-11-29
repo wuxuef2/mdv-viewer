@@ -68,6 +68,8 @@ cargo build --release                                         # 顺带验证 rc.
 - **PowerShell 5.1 按 ANSI 读无 BOM 的 `.ps1`**，脚本里的中文字符串会让解析器崩。要么存成带 BOM 的 UTF-8，要么整份脚本只用 ASCII（`scripts/publish.ps1` 就是为此保持纯 ASCII）。
 - **`Get-Content -Raw` + `Set-Content -Encoding UTF8` 会把 UTF-8 二次损坏**。用编辑器，或用显式指定编码的 API。仓库里现在有 `scripts/apply_cmtmap.py` 就是为了绕开 shell 一行流。
 - **`cl.exe` 不在 PATH，但 Windows SDK 里有 `rc.exe`**，所以 `crates/app/build.rs` 直接调 `rc.exe` 再把 `.res` 交给链接器，而不去依赖 `embed-resource`。
+- **Python 文本模式的 `read_text`/`write_text` 在 Windows 上会把 `\n` 改写成 `\r\n`。**
+  这次它悄悄让按行匹配的工具失效了；凡是要逐字节比对，就用 `read_bytes`/`write_bytes`。
 - 派生出的 GUI 进程会一直占着父进程的 stdout 管道；不重定向它的 stdio，调用方的 shell 就会挂住。
 
 ## 约束
