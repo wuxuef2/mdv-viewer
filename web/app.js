@@ -14,6 +14,7 @@
   const scroller = document.getElementById("scroller");
   const docEl = document.getElementById("doc");
   const tabstrip = document.getElementById("tabstrip");
+  const inboxEl = document.getElementById("inbox");
   const outlineEl = document.getElementById("outline");
   const relpathEl = document.getElementById("relpath");
   const revEl = document.getElementById("rev");
@@ -262,6 +263,70 @@
     renderTabs();
   }
 
+  /* ==================== 收件箱 ==================== */
+
+  let inboxItems = [];
+
+  function ageLabel(secs) {
+    if (!secs) return "";
+    const delta = Date.now() / 1000 - secs;
+    if (delta < 60) return "刚刚";
+    if (delta < 3600) return Math.floor(delta / 60) + "m";
+    if (delta < 86400) return Math.floor(delta / 3600) + "h";
+    if (delta < 86400 * 30) return Math.floor(delta / 86400) + "d";
+    return Math.floor(delta / 86400 / 30) + "mo";
+  }
+
+  function renderInbox(items) {
+    inboxItems = items || [];
+    paintInbox();
+  }
+
+  function paintInbox() {
+    const frag = document.createDocumentFragment();
+
+    if (!inboxItems.length) {
+      const empty = document.createElement("div");
+      empty.className = "empty";
+      empty.textContent = "（这个目录里还没有 .md）";
+      frag.appendChild(empty);
+      inboxEl.replaceChildren(frag);
+      return;
+    }
+
+    inboxItems.forEach((it) => {
+      const el = document.createElement("div");
+      el.className =
+        "ib" +
+        (it.unread ? " unread" : "") +
+        (it.path === docPath ? " current" : "");
+      el.title = it.path;
+
+      const dot = document.createElement("span");
+      dot.className = "ib-dot";
+
+      const main = document.createElement("span");
+      main.className = "ib-main";
+      const name = document.createElement("span");
+      name.className = "ib-n";
+      name.textContent = it.name;
+      const dir = document.createElement("span");
+      dir.className = "ib-d";
+      dir.textContent = it.dir || ".";
+      main.append(name, dir);
+
+      const time = document.createElement("span");
+      time.className = "ib-t";
+      time.textContent = ageLabel(it.mtime);
+
+      el.append(dot, main, time);
+      el.addEventListener("click", () => post({ cmd: "open", path: it.path }));
+      frag.appendChild(el);
+    });
+
+    inboxEl.replaceChildren(frag);
+  }
+
   /* ==================== 大纲 ==================== */
 
   function renderOutline(list) {
@@ -416,6 +481,7 @@
     relpathEl.textContent = msg.relPath || docPath;
     relpathEl.title = docPath;
     document.title = (msg.title || "mdv") + " — mdv";
+    paintInbox(); // 让收件箱里的「当前」高亮跟上
 
     const frag = document.createDocumentFragment();
     els = (msg.blocks || []).map((html) => {
@@ -638,6 +704,7 @@
       try { patch(msg); } catch (e) { toast("增量更新失败: " + e.message); console.error(e); }
     },
     outline: renderOutline,
+    inbox: renderInbox,
     quick: renderQuick,
     empty,
     toast,
