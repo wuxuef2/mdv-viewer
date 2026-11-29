@@ -111,6 +111,15 @@ assets/          应用图标（make_icon.py 生成，分级画法：小尺寸�
         → 把视口顶部的块钉回原位
 ```
 
+## 约定
+
+工作约定写在 **[AGENTS.md](AGENTS.md)**（[中文](AGENTS.zh-CN.md)），是改这个仓库的准绳：
+
+- **代码注释与提交信息用英文**；界面文案、运行期诊断、CJK 测试数据刻意保持中文。
+- 提交信息遵循 Conventional Commits，一个提交只做一件逻辑上的事。
+- 每份面向读者的文档都有中英两份、顶部互相链接；改一侧就在同一个提交里改另一侧。
+- 注释不是靠手敲整份文件翻的：`scripts/apply_cmtmap.py` 按精确行映射（`scripts/cmtmap-*.json`）替换，能证明代码本身一字未动。
+
 ## 诊断
 
 ```powershell

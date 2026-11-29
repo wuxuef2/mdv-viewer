@@ -111,6 +111,15 @@ file changes -> notify (coalesced) -> reparse -> block hash diff -> instructions
              -> the block at the top of the viewport is pinned back in place
 ```
 
+## Conventions
+
+Working conventions live in **[AGENTS.md](AGENTS.md)** ([中文](AGENTS.zh-CN.md)) and are the source of truth for anyone touching this repo:
+
+- **Code comments and commit messages are English**; the application UI, the runtime diagnostics and the CJK test fixtures stay Chinese on purpose.
+- Commit messages follow Conventional Commits, one logical change per commit.
+- Every reader-facing document ships as an English/Chinese pair, cross-linked at the top; changing one side means changing the other in the same commit.
+- Comments are not retyped by hand when translating: `scripts/apply_cmtmap.py` applies an exact-line map (`scripts/cmtmap-*.json`) so the code is provably untouched.
+
 ## Diagnostics
 
 ```powershell
