@@ -31,21 +31,70 @@ pub enum Level {
 }
 
 impl Level {
-    /// Classify by the usual log level words. Deliberately loose: agents emit
-    /// `ERROR`, `error:`, `[error]`, `level=error`, and all of them should tint.
+    /// Classify a log line.
+    ///
+    /// Two signals, in this order:
+    ///
+    /// 1. an explicit level token near the start of the line (`:Warning:`,
+    ///    `INFO`, `[error]`) -- real logs put the level there, and this is what
+    ///    keeps a line that merely *mentions* an error from lighting up;
+    /// 2. a capitalised error word anywhere in the line, because `Failed` and
+    ///    `ERROR` do appear mid-message. Lowercase ones do not count: command
+    ///    lines contain things like `--ignore-shader-error=1`, and tinting those
+    ///    red is worse than missing them.
+    ///
+    /// A real POPO client log produced both a miss (`Warning` was not matched by
+    /// a whole-word check) and a false positive (`--ignore-shader-error`), which
+    /// is why this is not a substring search.
     pub fn of(line: &str) -> Level {
-        let lower = line.to_ascii_lowercase();
-        if has_word(&lower, "error") || has_word(&lower, "fatal") || has_word(&lower, "panic")
-            || has_word(&lower, "fail")
-        {
-            Level::Error
-        } else if has_word(&lower, "warn") {
-            Level::Warn
-        } else if has_word(&lower, "info") || has_word(&lower, "debug") || has_word(&lower, "trace") {
-            Level::Info
-        } else {
-            Level::Plain
+        const HEAD: usize = 64;
+
+        let bytes = line.as_bytes();
+        let mut head_level: Option<Level> = None;
+        let mut strong_error = false;
+        let mut strong_warn = false;
+        let mut i = 0;
+
+        while i < bytes.len() {
+            if !bytes[i].is_ascii_alphabetic() {
+                i += 1;
+                continue;
+            }
+            let start = i;
+            while i < bytes.len() && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'_') {
+                i += 1;
+            }
+            let word = &line[start..i];
+            let lower = word.to_ascii_lowercase();
+            let level = match lower.as_str() {
+                "error" | "errors" | "fatal" | "fail" | "failed" | "failure" | "failures"
+                | "panic" | "panicked" => Some(Level::Error),
+                "warn" | "warning" | "warnings" => Some(Level::Warn),
+                "info" | "debug" | "trace" | "verbose" | "notice" | "log" => Some(Level::Info),
+                _ => None,
+            };
+
+            if let Some(lv) = level {
+                if head_level.is_none() && start < HEAD {
+                    head_level = Some(lv);
+                }
+                let capitalised = bytes[start].is_ascii_uppercase();
+                match lv {
+                    // `panic` is idiomatically lowercase, so it does not need case.
+                    Level::Error if capitalised || lower == "panic" => strong_error = true,
+                    Level::Warn if capitalised => strong_warn = true,
+                    _ => {}
+                }
+            }
         }
+
+        if strong_error {
+            return Level::Error;
+        }
+        if strong_warn && head_level != Some(Level::Warn) && head_level.is_none() {
+            return Level::Warn;
+        }
+        head_level.unwrap_or(Level::Plain)
     }
 
     fn class(self) -> &'static str {
@@ -56,28 +105,6 @@ impl Level {
             Level::Plain => "plog-plain",
         }
     }
-}
-
-/// True when the word appears as a word, not inside another one (`terror` must
-/// not count as `error`).
-fn has_word(haystack: &str, needle: &str) -> bool {
-    let bytes = haystack.as_bytes();
-    let mut from = 0;
-    while let Some(pos) = haystack[from..].find(needle) {
-        let start = from + pos;
-        let end = start + needle.len();
-        let before_ok = start == 0 || !is_word_byte(bytes[start - 1]);
-        let after_ok = end >= bytes.len() || !is_word_byte(bytes[end]);
-        if before_ok && after_ok {
-            return true;
-        }
-        from = start + 1;
-    }
-    false
-}
-
-fn is_word_byte(b: u8) -> bool {
-    b.is_ascii_alphanumeric() || b == b'_'
 }
 
 fn esc(text: &str) -> String {
@@ -259,15 +286,53 @@ mod tests {
     }
 
     #[test]
-    fn level_matches_whole_words_only() {
+    fn level_reads_the_explicit_token_first() {
         assert_eq!(Level::of("2026 ERROR boom"), Level::Error);
         assert_eq!(Level::of("level=error msg"), Level::Error);
         assert_eq!(Level::of("[warn] slow"), Level::Warn);
         assert_eq!(Level::of("INFO ok"), Level::Info);
-        assert_eq!(Level::of("terror of the deep"), Level::Plain);
         assert_eq!(Level::of("plain line"), Level::Plain);
+        assert_eq!(Level::of("terror of the deep"), Level::Plain);
     }
 
+    #[test]
+    fn real_logo_lines_from_a_popop_client_log() {
+        // A whole-word check missed this one entirely.
+        assert_eq!(
+            Level::of("[Module]:Warning:Plugins has duplicated Names, please check the config"),
+            Level::Warn
+        );
+        // Capitalised failure wins over the Verbose token.
+        assert_eq!(
+            Level::of(
+                "[2026-11-25 20:52:34.736031][Client]:Verbose:SetProcessDpiAwarenessContext Failed, error code is  5"
+            ),
+            Level::Error
+        );
+        // ...but a flag that merely contains "error" must not light up.
+        assert_eq!(
+            Level::of(
+                "[2026-11-25 20:52:34.779471][Messiah]:Info:Command line: --shader-log-level=6 --dx12 --ignore-shader-error=1"
+            ),
+            Level::Info
+        );
+        // This format carries no level word at all.
+        assert_eq!(Level::of("[19:17:44.068] M Exec util init: RtUtiler"), Level::Plain);
+        // Go panics are lowercase and must still count.
+        assert_eq!(Level::of("panic: runtime error: index out of range"), Level::Error);
+    }
+
+    /// Verbatim lines from a real client log: the one that must NOT be an error,
+    /// and the one that must.
+    #[test]
+    fn verbatim_lines_from_the_real_client_log() {
+        let info_line = "[2026-11-25 20:52:34.779471][Messiah]:Info:Command line:  --shader-log-level=6 --dx12 --start=Python --use-pso-precache=1 --ignore-shader-error=1 --python-args=innerdesktop; --fulldump";
+        let fail_line = "[2026-11-25 20:52:34.736031][Client]:Verbose:SetProcessDpiAwarenessContext Failed, error code is  5";
+        let err_line = "[2026-11-25 20:52:48.491306][Messiah]:Error:[Streamline]: DLSS_G is not supported. Error type: eErrorNoSupportedAdapterFound";
+        assert_eq!(Level::of(&info_line), Level::Info, "command line mentions -error- but is Info");
+        assert_eq!(Level::of(&fail_line), Level::Error, "Failed is a real failure");
+        assert_eq!(Level::of(&err_line), Level::Error, "Error level token");
+    }
     #[test]
     fn every_line_becomes_its_own_row_with_a_number() {
         let text = "one\ntwo\nthree\n";
