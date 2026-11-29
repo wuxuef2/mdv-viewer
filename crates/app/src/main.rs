@@ -1,10 +1,10 @@
-//! mdv —— 面向 agent 工作流的 Markdown 报告阅读器。
+//! mdv: a Markdown report reader built for the agent era.
 //!
-//! 只做四件事：
-//!   1. 把一个 .md 文件渲染得好看；
-//!   2. 文件在变化时，按块增量更新，且**不打断阅读**；
-//!   3. 多个报告用标签页并排开工（操作习惯对齐 VS Code）；
-//!   4. 选中一段文字，按 y 复制成 `@path:行号` 引用，粘回给 agent。
+//! It does four things:
+//!   1. render a .md file well;
+//!   2. update it block by block as the file changes, **without interrupting reading**;
+//!   3. keep several reports open in tabs, with VS Code muscle memory;
+//!   4. press y on a selection to copy an `@path:lines` quote back to the agent.
 
 mod single;
 mod web;
@@ -23,21 +23,21 @@ use tao::event_loop::{ControlFlow, EventLoopBuilder};
 use tao::window::WindowBuilder;
 use wry::WebViewBuilder;
 
-/// 快速打开的扫描深度与文件数上限 —— 够用，且不会在巨型仓库里卡住启动。
+/// Scan depth and file cap for quick open: enough to be useful, small enough not to stall startup.
 const SCAN_DEPTH: usize = 4;
 const SCAN_LIMIT: usize = 3000;
-/// 收件箱最多列这么多份
+/// How many reports the inbox lists at most
 const INBOX_LIMIT: usize = 60;
 
-/// 从后台线程投递到 UI 线程的事件。
+/// Events posted from background threads to the UI thread.
 enum UserEvent {
-    /// 某个文件的内容变了（已防抖）
+    /// A file's content changed (already coalesced)
     Changed(PathBuf),
-    /// 前端 postMessage 过来的消息体（JSON）
+    /// Raw JSON body from the frontend's postMessage
     Ipc(String),
-    /// 另一个 mdv 进程把手上的文件交接过来了（空列表 = 只是叫我把窗口拿到前面）
+    /// Another mdv process handed us its files (empty = just bring the window forward)
     OpenPaths(Vec<PathBuf>),
-    /// 报告目录里有增删（用于刷新收件箱）
+    /// Something was added or removed in the tree (refresh the inbox)
     DirChanged,
 }
 
@@ -50,15 +50,15 @@ struct App {
     tabs: Vec<Tab>,
     active: usize,
     next_id: u64,
-    /// 已经起了监听的文件，避免重复监听
+    /// Files already being watched, so we do not watch twice
     watched: HashSet<PathBuf>,
-    /// 快速打开用的候选清单
+    /// Candidate list for quick open
     catalog: Vec<PathBuf>,
-    /// 扫描根目录（显示相对路径用）
+    /// Scan root, used to display relative paths
     root: PathBuf,
-    /// 每份报告「我上次看到的是哪个版本」，比它新就是未读
+    /// Which version of each report was last displayed; newer means unread
     seen: HashMap<PathBuf, SystemTime>,
-    /// 收件箱内容（按 mtime 倒序）
+    /// Inbox contents, newest first
     entries: Vec<mdv_core::Entry>,
 }
 
@@ -76,12 +76,12 @@ impl App {
         }
     }
 
-    /// 重扫目录，刷新收件箱。
+    /// Rescan the tree and refresh the inbox.
     fn refresh_inbox(&mut self) {
         self.entries = mdv_core::entries(&self.root, SCAN_DEPTH, INBOX_LIMIT, &self.seen);
     }
 
-    /// 记下「这份报告我看到过了」。
+    /// Record that this report has been seen.
     fn mark_seen(&mut self, path: &Path) {
         if let Ok(meta) = std::fs::metadata(path) {
             if let Ok(mtime) = meta.modified() {
@@ -98,7 +98,7 @@ impl App {
         self.tabs.get(self.active).map(|t| t.id)
     }
 
-    /// 打开（或聚焦已有的）一份报告，返回是否新建。
+    /// Open a report, or focus it if already open. Returns whether a tab was created.
     fn open(&mut self, path: PathBuf) -> bool {
         if let Some(idx) = self.tabs.iter().position(|t| t.doc.path == path) {
             self.active = idx;
@@ -140,7 +140,7 @@ impl App {
         }
     }
 
-    /// 切到下一个/上一个标签（Ctrl+Tab 的循环语义）。
+    /// Move to the next or previous tab, wrapping around like Ctrl+Tab.
     fn cycle(&mut self, forward: bool) {
         if self.tabs.is_empty() {
             return;
@@ -161,7 +161,7 @@ impl App {
     }
 }
 
-/// 命令行接口。`--version` / `--help` 由 clap 直接处理，不会走到开窗口。
+/// Command line interface. `--version` and `--help` are handled by clap and never open a window.
 #[derive(clap::Parser)]
 #[command(
     name = "mdv",
@@ -170,7 +170,7 @@ impl App {
     after_help = "已在运行时，再次执行会把文件交给已开的窗口，不会弹新窗。"
 )]
 struct Cli {
-    /// 要打开的 Markdown 文件（可给多个）；给目录则打开其中最新的一份
+    /// Markdown files to open (several allowed); a directory opens its newest report
     #[arg(value_name = "PATH")]
     paths: Vec<PathBuf>,
 }
@@ -178,11 +178,11 @@ struct Cli {
 fn main() -> Result<()> {
     let args = Cli::parse().paths;
 
-    // 命令行上真实存在的文件
+    // Files from the command line that actually exist
     let arg_files: Vec<PathBuf> = args.iter().filter(|p| p.is_file()).cloned().collect();
 
-    // 已经有实例在跑 → 把文件交给它，自己安静退出。
-    // 这样 agent 收尾时一句 `mdv report.md`，报告直接出现在正在看的窗口里。
+    // An instance is already running: hand it the files and exit quietly.
+    // That way `mdv report.md` at the end of an agent run lands in the window you are reading.
     if single::try_handoff(&arg_files) {
         return Ok(());
     }
@@ -192,7 +192,7 @@ fn main() -> Result<()> {
 
     let mut app = App::new(root, catalog);
 
-    // 命令行给了几个文件就开几个标签；没给就打开当前目录里最新的那份
+    // Open one tab per file argument; with no arguments, open the newest report here
     if arg_files.is_empty() {
         if let Some(p) = resolve_target(&args) {
             app.open(p);
@@ -203,7 +203,7 @@ fn main() -> Result<()> {
         }
     }
 
-    // 启动就打开的报告天然算「看过了」，否则自己带着未读点很奇怪
+    // Reports opened at startup count as read, otherwise they carry an unread dot themselves
     let opened: Vec<PathBuf> = app.tabs.iter().map(|t| t.doc.path.clone()).collect();
     for p in &opened {
         app.mark_seen(p);
@@ -219,13 +219,13 @@ fn main() -> Result<()> {
         .with_min_inner_size(LogicalSize::new(620.0, 380.0))
         .build(&event_loop)?;
 
-    // IPC：JS → Rust。转发到事件循环，保证所有文档状态只在 UI 线程被碰。
+    // IPC, JS -> Rust. Forwarded to the event loop so all document state is touched on the UI thread only.
     let ipc_proxy = event_loop.create_proxy();
     let webview_builder = WebViewBuilder::new()
         .with_html(web::page())
         .with_devtools(cfg!(debug_assertions))
-        // 关掉 WebView2 的浏览器快捷键（Ctrl+P 打印、F5 刷新…），
-        // 否则它们会被浏览器层吞掉，页面收不到 —— 我们要的是应用而不是浏览器。
+        // Disable WebView2 browser accelerators (Ctrl+P prints, F5 reloads...):
+        // otherwise they are swallowed before the page sees them. This is an app, not a browser.
         .with_ipc_handler(move |req| {
             let _ = ipc_proxy.send_event(UserEvent::Ipc(req.body().clone()));
         });
@@ -236,7 +236,7 @@ fn main() -> Result<()> {
     };
     let webview = webview_builder.build(&window)?;
 
-    // 给已打开的标签各起一个监听
+    // Start a watcher for every tab already open
     for tab in &app.tabs {
         let path = tab.doc.path.clone();
         let proxy = event_loop.create_proxy();
@@ -249,10 +249,10 @@ fn main() -> Result<()> {
     }
     app.watched.extend(app.tabs.iter().map(|t| t.doc.path.clone()));
 
-    // 运行期新开标签时要用它起监听（闭包里拿不到 EventLoop，只能提前持有）
+    // Needed to start watchers for tabs opened later (the closure has no EventLoop, so hold one)
     let changed_proxy = event_loop.create_proxy();
 
-    // 报告目录有增删时刷新收件箱（递归，才看得见新建的子目录）
+    // Refresh the inbox when the tree changes (recursive, so new subdirectories are noticed)
     let dir_proxy = event_loop.create_proxy();
     if let Err(e) = mdv_core::watch::spawn_debounced_recursive(&app.root, move || {
         let _ = dir_proxy.send_event(UserEvent::DirChanged);
@@ -261,7 +261,7 @@ fn main() -> Result<()> {
     }
     app.refresh_inbox();
 
-    // 单实例转发：后来的 mdv 进程把文件交给我们
+    // Single-instance forwarding: later mdv processes hand their files to us
     let open_proxy = event_loop.create_proxy();
     if single::spawn_server(move |paths| {
         let _ = open_proxy.send_event(UserEvent::OpenPaths(paths));
@@ -305,13 +305,13 @@ fn main() -> Result<()> {
                         push(&webview, &patch_js(&p));
                     }
                 }
-                // 正在看的这份就是已读；别的报告变了就在收件箱里打未读点
+                // The report being read is read; a change elsewhere earns an unread dot
                 if is_active {
                     app.mark_seen(&path);
                 }
                 app.refresh_inbox();
                 push(&webview, &inbox_js(&app));
-                // 标题可能变了（agent 改了一级标题），标签栏要跟上
+                // The title may have changed (an agent edited the H1), so refresh the tab strip
                 push(&webview, &state_js(&app));
                 window.set_title(&window_title(&app));
             }
@@ -323,7 +323,7 @@ fn main() -> Result<()> {
 
             Event::UserEvent(UserEvent::OpenPaths(paths)) => {
                 if paths.is_empty() {
-                    // 只是叫我把窗口拿到前面来
+                    // Just a request to bring the window forward
                     window.set_visible(true);
                     window.set_focus();
                     return;
@@ -444,7 +444,7 @@ fn main() -> Result<()> {
                     }
 
                     Some("need-mermaid") => {
-                        // 文档里出现了 mermaid 块才注入，避免每次启动都解析 5.5MB 脚本
+                        // Inject only when a mermaid block shows up, never parse 5.5MB at startup
                         match web::mermaid_js() {
                             Some(js) => {
                                 push(&webview, js);
@@ -474,8 +474,8 @@ fn main() -> Result<()> {
                     }
 
                     Some("quote") => {
-                        // 行号由 Rust 用当前文档状态权威地查，
-                        // 前端只报「第几块」——这样行号永远不会过期。
+                        // Rust resolves the line numbers from its current document state,
+                        // and the frontend only reports which block. Line numbers can never go stale.
                         let idx = value
                             .get("index")
                             .and_then(|v| v.as_u64())
@@ -515,7 +515,7 @@ fn main() -> Result<()> {
     });
 }
 
-/* ---------------- 前端消息 ---------------- */
+/* ---------------- messages to the frontend ---------------- */
 
 fn push(webview: &wry::WebView, js: &str) {
     if let Err(e) = webview.evaluate_script(js) {
@@ -523,7 +523,7 @@ fn push(webview: &wry::WebView, js: &str) {
     }
 }
 
-/// 标签栏状态。
+/// Tab strip state.
 fn state_js(app: &App) -> String {
     let tabs: Vec<serde_json::Value> = app
         .tabs
@@ -546,7 +546,7 @@ fn state_js(app: &App) -> String {
     )
 }
 
-/// 收件箱内容。
+/// Inbox contents.
 fn inbox_js(app: &App) -> String {
     let items: Vec<serde_json::Value> = app
         .entries
@@ -567,7 +567,7 @@ fn inbox_js(app: &App) -> String {
     format!("window.mdv.inbox({})", js_of(&items))
 }
 
-/// 当前标签的整篇内容。
+/// Full contents of the active tab.
 fn open_js(app: &App) -> String {
     let Some(t) = app.tabs.get(app.active) else {
         return String::from("window.mdv.empty()");
@@ -619,15 +619,15 @@ fn window_title(app: &App) -> String {
     }
 }
 
-/* ---------------- 工具 ---------------- */
+/* ---------------- helpers ---------------- */
 
-/// 窗口图标：assets 里预渲染好的 64x64 原始 RGBA（省掉一个 PNG 解码依赖）。
+/// Window icon: a pre-rendered 64x64 RGBA blob from assets, so no PNG decoder is needed.
 fn app_icon() -> Option<tao::window::Icon> {
     const RGBA: &[u8] = include_bytes!("../../../assets/icon-rgba.bin");
     tao::window::Icon::from_rgba(RGBA.to_vec(), 64, 64).ok()
 }
 
-/// Windows 路径统一成正斜杠，这样 `@path:行号` 粘给 agent 时更通用。
+/// Normalise Windows paths to forward slashes, so `@path:lines` pastes well everywhere.
 fn display_path(p: &Path) -> String {
     p.display().to_string().replace('\\', "/")
 }
@@ -639,7 +639,7 @@ fn rel_to(root: &Path, p: &Path) -> String {
 }
 
 fn js_of<T: serde::Serialize>(v: &T) -> String {
-    // JSON 是合法的 JS 表达式，但 U+2028/U+2029 在老引擎里会断行，转义掉更稳
+    // JSON is a valid JS expression, but U+2028/U+2029 break older engines, so escape them
     serde_json::to_string(v)
         .unwrap_or_else(|_| String::from("null"))
         .replace('\u{2028}', "\\u2028")
@@ -650,7 +650,7 @@ fn js_string<S: AsRef<str>>(s: S) -> String {
     js_of(&s.as_ref())
 }
 
-/* ---------------- 监听 ---------------- */
+/* ---------------- watching ---------------- */
 
 fn spawn_watch(
     app: &mut App,
@@ -670,9 +670,9 @@ fn spawn_watch(
     }
 }
 
-/* ---------------- 目标文件解析 ---------------- */
+/* ---------------- resolving the target ---------------- */
 
-/// 扫描根目录：命令行给的是文件就取它的父目录，是目录就用它本身，否则当前目录。
+/// Scan root: the parent of a file argument, the directory itself, or the current directory.
 fn scan_root(args: &[PathBuf]) -> PathBuf {
     match args.first() {
         Some(p) => {
@@ -705,7 +705,7 @@ fn resolve_target(args: &[PathBuf]) -> Option<PathBuf> {
     }
 }
 
-/// 目录里最近修改的那个 Markdown —— 无参数启动时直接读刚出的报告。
+/// The most recently modified Markdown in a directory, so a bare `mdv` opens the newest report.
 fn newest_markdown(dir: &Path) -> Option<PathBuf> {
     let mut best: Option<(SystemTime, PathBuf)> = None;
     let entries = std::fs::read_dir(dir).ok()?;
@@ -745,7 +745,7 @@ mod tests {
     fn rel_path_strips_root() {
         let root = Path::new(r"C:\w\reports");
         assert_eq!(rel_to(root, Path::new(r"C:\w\reports\a.md")), "a.md");
-        // 不在根目录下时保留绝对路径
+        // Keep the absolute path when the file is outside the root
         assert_eq!(rel_to(root, Path::new(r"D:\x.md")), "D:/x.md");
     }
 }

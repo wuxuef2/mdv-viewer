@@ -1,11 +1,11 @@
-//! 把三个静态前端文件内联进一个 HTML 字符串。
+//! Inline the three static frontend files into a single HTML string.
 //!
-//! 刻意不做前端构建：没有 npm、没有 bundler、没有 node_modules。
-//! 改完 `web/*` 重新 `cargo run` 即可生效。
+//! Deliberately no frontend build step: no npm, no bundler, no node_modules.
+//! Edit `web/*`, run `cargo run` again, done.
 //!
-//! mermaid 是个例外：它的 bundle 有 5.5MB，直接内联会让冷启动慢下来、
-//! 二进制也翻几倍。所以**压缩内嵌、按需注入**：只有文档里真出现 mermaid 块，
-//! 才把解压后的脚本喂给页面。
+//! mermaid is the exception: its bundle is 5.5MB, which would slow cold start and multiply
+//! the binary. So it is **gzip-embedded and injected on demand**: only when a document really
+//! contains a mermaid block does the decompressed script reach the page.
 
 use std::io::Read;
 use std::sync::OnceLock;
@@ -14,7 +14,7 @@ const HTML: &str = include_str!("../../../web/index.html");
 const CSS: &str = include_str!("../../../web/style.css");
 const JS: &str = include_str!("../../../web/app.js");
 
-/// gzip 过的 mermaid UMD 构建（5.49MB → 1.59MB）
+/// The gzipped mermaid UMD build (5.49MB -> 1.59MB)
 const MERMAID_GZ: &[u8] = include_bytes!("../../../web/vendor/mermaid.min.js.gz");
 
 pub fn page() -> String {
@@ -22,7 +22,7 @@ pub fn page() -> String {
         .replace("//{{JS}}", JS)
 }
 
-/// 解压 mermaid 脚本（只解一次）。
+/// Decompress the mermaid script, once.
 pub fn mermaid_js() -> Option<&'static str> {
     static CACHE: OnceLock<Option<String>> = OnceLock::new();
 

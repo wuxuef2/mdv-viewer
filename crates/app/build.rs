@@ -1,8 +1,8 @@
-//! 把 `app.rc` 编成 exe 资源，让图标出现在资源管理器、任务栏和 Alt+Tab 里。
+//! Compile `app.rc` into exe resources, so the icon shows in Explorer, the taskbar and Alt+Tab.
 //!
-//! 不用 `embed-resource` / `winres` 这类封装：它们会拖进需要 C++ 编译器的依赖
-//! （vswhom-sys），而 `cl.exe` 不一定在 PATH 上。这里直接调 Windows SDK 的 `rc.exe`
-//! 编出 `.res`，再用链接参数交给 link.exe —— 零第三方依赖。
+//! No `embed-resource` / `winres` wrapper: they pull in a dependency that needs a C++ compiler
+//! (vswhom-sys), and `cl.exe` is not always on PATH. Instead we call the Windows SDK's `rc.exe`
+//! to build a `.res` and hand it to link.exe as a link argument: zero third-party dependencies.
 
 use std::path::PathBuf;
 use std::process::Command;
@@ -27,7 +27,7 @@ fn build_windows() {
     };
 
     let Some(rc) = find_rc() else {
-        println!("cargo:warning=找不到 rc.exe（Windows SDK），跳过 exe 图标");
+        println!("cargo:warning=rc.exe not found (Windows SDK); skipping the exe icon");
         return;
     };
 
@@ -44,16 +44,16 @@ fn build_windows() {
         Ok(s) if s.success() && res.exists() => {
             println!("cargo:rustc-link-arg={}", res.display());
         }
-        Ok(s) => println!("cargo:warning=rc.exe 失败（{s}），跳过 exe 图标"),
-        Err(e) => println!("cargo:warning=无法运行 rc.exe（{e}），跳过 exe 图标"),
+        Ok(s) => println!("cargo:warning=rc.exe failed ({s}); skipping the exe icon"),
+        Err(e) => println!("cargo:warning=could not run rc.exe ({e}); skipping the exe icon"),
     }
 }
 
-/// 先找 PATH，再按版本倒序扫 Windows Kits。
+/// Look on PATH first, then scan Windows Kits newest version first.
 #[cfg(windows)]
 fn find_rc() -> Option<PathBuf> {
     if let Ok(out) = Command::new("rc.exe").arg("/?").output() {
-        // 能被执行到就说明 PATH 里有；/？ 返回非零也无所谓
+        // If it runs at all it is on PATH; a non-zero exit from /? does not matter
         if out.status.code().is_some() {
             return Some(PathBuf::from("rc.exe"));
         }
@@ -66,7 +66,7 @@ fn find_rc() -> Option<PathBuf> {
         .map(|e| e.path())
         .filter(|p| p.is_dir())
         .collect();
-    // 版本号目录名可直接字符串倒序比较（形如 10.0.22000.0）
+    // Directory names like 10.0.22000.0 sort correctly as plain strings
     dirs.sort();
     dirs.reverse();
 

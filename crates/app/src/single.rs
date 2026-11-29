@@ -1,15 +1,15 @@
-//! 单实例转发。
+//! Single-instance forwarding.
 //!
-//! 目的：`mdv report.md` 不应该再弹一个新窗口，而应该把报告塞进**已经常驻的那个窗口**，
-//! 然后自己安静退出。这样 agent 在收尾时随手一句 `mdv report.md`，报告就出现在你正在看的
-//! 阅读器里，切换成本是零。
+//! Goal: `mdv report.md` should not pop another window. It should push the report into the
+//! **already-resident window** and exit quietly. Then `mdv report.md` at the end of an agent
+//! run drops the report into the reader you are looking at, at zero switching cost.
 //!
-//! 实现只用标准库：第一个实例在 127.0.0.1 上监听一个随机端口，把端口号写到一个文件里；
-//! 后来的实例读到端口号、连上去、把路径发过去、退出。
-//! 用 TCP 而不是命名管道，是因为 std 有 TcpListener 而没有 Pipe。
+//! Standard library only: the first instance listens on a random port on 127.0.0.1 and writes
+//! the port number to a file; later instances read it, connect, send paths and exit.
+//! TCP rather than a named pipe, because std has TcpListener and no Pipe.
 //!
-//! 端口文件的位置有多级候选：临时目录不一定可写（受限账户、沙箱、CI），
-//! 写不进去就退到本地应用数据目录，再退到当前目录 —— 静默失效比写文件失败更糟。
+//! The port file has several candidate locations: temp may not be writable (restricted account,
+//! sandbox, CI), so we fall back to local app data and then the current directory, because silent failure is worse.
 
 use std::io::{BufRead, BufReader, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
@@ -23,9 +23,9 @@ fn user_name() -> String {
     std::env::var("USERNAME").unwrap_or_else(|_| "default".to_string())
 }
 
-/// 端口文件的候选位置，按优先级排列。
+/// Candidate locations for the port file, in priority order.
 fn candidates() -> Vec<PathBuf> {
-    // 显式指定优先（测试与多实例调试用）
+    // An explicit override wins (tests, multi-instance debugging)
     if let Ok(p) = std::env::var("MDV_PORT_FILE") {
         if !p.is_empty() {
             return vec![PathBuf::from(p)];
@@ -44,7 +44,7 @@ fn candidates() -> Vec<PathBuf> {
     out
 }
 
-/// 把端口号写到第一个可写的位置。
+/// Write the port number to the first writable location.
 fn write_port(port: u16) -> Option<PathBuf> {
     for path in candidates() {
         if let Some(parent) = path.parent() {
@@ -64,10 +64,10 @@ fn try_read(path: &Path) -> Option<u16> {
     text.trim().parse::<u16>().ok()
 }
 
-/// 尝试把路径交给已运行的实例。成功交接返回 `true`，调用方应当直接退出。
+/// Try to hand the paths to a running instance. `true` means the caller should exit.
 pub fn try_handoff(paths: &[PathBuf]) -> bool {
     for candidate in candidates() {
-        // 连不上就试下一个候选（这里的文件可能是陈的）
+        // Move to the next candidate when a connection fails (this file may be stale)
         if let Some(port) = try_read(&candidate) {
             if handoff_to(port, paths) {
                 return true;
@@ -89,7 +89,7 @@ fn handoff_to(port: u16, paths: &[PathBuf]) -> bool {
         return false;
     }
 
-    // 握手：确认对端确实是 mdv，而不是碰巧占了这个端口的别的程序
+    // Handshake: make sure the peer is mdv, not some other program that grabbed the port
     let Ok(reader_stream) = stream.try_clone() else {
         return false;
     };
@@ -108,9 +108,9 @@ fn handoff_to(port: u16, paths: &[PathBuf]) -> bool {
     writeln!(stream, "{payload}").is_ok()
 }
 
-/// 起本地监听。返回绑定到的端口号。
+/// Start the local listener. Returns the bound port.
 ///
-/// `deliver` 在后台线程里被调用，路径列表可能为空（表示「把我叫到前面来」）。
+/// `deliver` runs on a background thread; an empty path list means "bring me forward".
 pub fn spawn_server<F>(deliver: F) -> Option<u16>
 where
     F: Fn(Vec<PathBuf>) + Send + 'static,
@@ -120,7 +120,7 @@ where
 
     let written = write_port(port);
     if written.is_none() {
-        // 端口文件写不下去，后来的实例就找不到我们 —— 但监听本身还是可以跑
+        // Without a port file later instances cannot find us, but the listener itself still runs
         eprintln!("单实例端口文件写不进任何候选位置，转发可能失效");
     }
 
@@ -170,12 +170,12 @@ mod tests {
     use super::*;
     use std::sync::{mpsc, Mutex};
 
-    /// 三个用例共用同一个端口文件，必须串行。
-    /// （并行时 Windows 会报「拒绝访问」——另一个句柄正开着这个文件。）
+    /// These tests share one port file, so they must run serially.
+    /// (In parallel Windows reports access denied, because another handle has the file open.)
     static LOCK: Mutex<()> = Mutex::new(());
 
-    /// 把端口文件指到当前包里。
-    /// 不写系统临时目录，是因为受限账户/沙箱里派生的测试进程未必有那里的写权限。
+    /// Point the port file into this crate's directory.
+    /// Not the system temp directory: a sandboxed or restricted test process may not write there.
     fn use_local_port_file() -> std::sync::MutexGuard<'static, ()> {
         let g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let p = std::env::current_dir()
@@ -194,12 +194,12 @@ mod tests {
         spawn_server(move |paths| {
             let _ = tx.send(paths);
         })
-        .expect("应当能起监听");
+        .expect("should be able to listen");
 
         let ok = try_handoff(&[PathBuf::from("a.md"), PathBuf::from("b.md")]);
-        assert!(ok, "交接应当成功");
+        assert!(ok, "handoff should succeed");
 
-        let got = rx.recv_timeout(Duration::from_secs(3)).expect("应当收到路径");
+        let got = rx.recv_timeout(Duration::from_secs(3)).expect("should receive the paths");
         assert_eq!(got, vec![PathBuf::from("a.md"), PathBuf::from("b.md")]);
     }
 
@@ -224,16 +224,16 @@ mod tests {
     fn stale_port_file_falls_back_to_primary() {
         let _g = use_local_port_file();
 
-        // 写一个没人监听的端口
+        // A port nobody is listening on
         std::fs::write(candidates()[0].clone(), "9").unwrap();
-        assert!(!try_handoff(&[PathBuf::from("a.md")]), "连不上就不该交接");
+        assert!(!try_handoff(&[PathBuf::from("a.md")]), "no connection means no handoff");
     }
 
     #[test]
     fn candidate_order_prefers_env_override() {
         let _g = use_local_port_file();
         let c = candidates();
-        assert_eq!(c.len(), 1, "指定了 MDV_PORT_FILE 就只用它");
+        assert_eq!(c.len(), 1, "MDV_PORT_FILE is the only candidate once set");
         assert!(c[0].ends_with("mdv-test-port.txt"));
     }
 }
