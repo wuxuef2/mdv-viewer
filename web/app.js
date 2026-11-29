@@ -31,6 +31,7 @@
   const quickList = document.getElementById("quick-list");
   const btnQuick = document.getElementById("btn-quick");
   const btnSide = document.getElementById("btn-side");
+  const dropzoneEl = document.getElementById("dropzone");
 
   const FOLLOW_THRESHOLD = 120; // px: closer than this to the bottom counts as "following"
 
@@ -1035,6 +1036,11 @@
       if (!docPath) empty();
     },
     toast,
+
+    /// Called by Rust while a file is dragged over the window
+    dragHover(on) {
+      if (dropzoneEl) dropzoneEl.hidden = !on;
+    },
 
     /// Called by Rust once the mermaid script has been injected
     mermaidLoaded() {

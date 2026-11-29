@@ -70,6 +70,8 @@ mdv                                # open the newest .md in the current director
 
 **Quick open** (`Ctrl+P`) filters everything under the scan root by file name or path. Logs and plain text are in the same list as the reports: the `.log` behind the report you are reading is one keystroke away.
 
+**Drag a file onto the window** to open it as a tab, or a folder to open the newest report inside it. A drop is only accepted for files this window can render (Markdown, logs, plain text, folders); dropping an image or an archive is ignored rather than shown as mojibake.
+
 ### Find
 
 `Ctrl+F` (or `/`) opens a find bar. `Enter` / `Shift+Enter` step through the matches, `Esc` closes it.

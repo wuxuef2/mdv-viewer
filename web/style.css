@@ -879,6 +879,37 @@ pre.mermaid-failed { margin: 1.2em 0; }
   pointer-events: none;
 }
 
+/* Drop target: a file dragged over the window gets a full-window answer, because
+   the native drop handler is the only thing that sees the drag (the WebView's own
+   external drop is disabled by the host). */
+#dropzone {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  align-items: center;
+  justify-content: center;
+  background: color-mix(in srgb, var(--bg) 72%, transparent);
+  border: 2px dashed var(--accent);
+  border-radius: 10px;
+  margin: 6px;
+  pointer-events: none;
+  color: var(--accent);
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: .02em;
+}
+/* `display` must stay out of the rule above: an author display would beat the UA
+   stylesheet's `[hidden] { display: none }` and leave the overlay permanently up. */
+#dropzone[hidden] { display: none; }
+#dropzone:not([hidden]) { display: flex; }
+#dropzone span {
+  padding: 10px 20px;
+  border-radius: 8px;
+  background: var(--bg-bar);
+  border: 1px solid var(--accent);
+  box-shadow: 0 8px 28px rgba(0,0,0,.3);
+}
+
 /* quick open */
 #quick {
   position: fixed;

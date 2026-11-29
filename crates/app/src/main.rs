@@ -48,6 +48,8 @@ enum UserEvent {
     OpenPaths(Vec<PathBuf>),
     /// Something was added or removed in the tree (refresh the inbox)
     DirChanged,
+    /// A file is being dragged over the window (true) or has left it (false)
+    DragHover(bool),
 }
 
 struct Tab {
@@ -371,9 +373,36 @@ fn main() -> Result<()> {
 
     // IPC, JS -> Rust. Forwarded to the event loop so all document state is touched on the UI thread only.
     let ipc_proxy = event_loop.create_proxy();
+    // Dragging a file onto the window is the no-command-line way in: an agent drops
+    // its report on the reader instead of typing a path.
+    let drop_proxy = event_loop.create_proxy();
     let webview_builder = WebViewBuilder::new()
         .with_html(web::page())
         .with_devtools(cfg!(debug_assertions))
+        .with_drag_drop_handler(move |event| match event {
+            // Enter is the hover: it only lights the drop target up. Opening here
+            // would fire the moment a file crossed the window edge, and again on drop.
+            wry::DragDropEvent::Enter { .. } => {
+                let _ = drop_proxy.send_event(UserEvent::DragHover(true));
+                true
+            }
+            wry::DragDropEvent::Over { .. } => true,
+            wry::DragDropEvent::Leave => {
+                let _ = drop_proxy.send_event(UserEvent::DragHover(false));
+                true
+            }
+            wry::DragDropEvent::Drop { paths, .. } => {
+                let _ = drop_proxy.send_event(UserEvent::DragHover(false));
+                // Only what this window can actually display; a dropped .png has no
+                // sane rendering, and a drop is implicit, unlike an explicit path.
+                let usable: Vec<PathBuf> = paths.into_iter().filter(|p| is_droppable(p)).collect();
+                if !usable.is_empty() {
+                    let _ = drop_proxy.send_event(UserEvent::OpenPaths(usable));
+                }
+                true
+            }
+            _ => false,
+        })
         // Disable WebView2 browser accelerators (Ctrl+P prints, F5 reloads...):
         // otherwise they are swallowed before the page sees them. This is an app, not a browser.
         .with_ipc_handler(move |req| {
@@ -510,6 +539,10 @@ fn main() -> Result<()> {
                 push(&webview, &inbox_js(&app));
             }
 
+            Event::UserEvent(UserEvent::DragHover(on)) => {
+                push(&webview, &format!("window.mdv.dragHover({on})"));
+            }
+
             Event::UserEvent(UserEvent::OpenPaths(paths)) => {
                 if paths.is_empty() {
                     // Just a request to bring the window forward
@@ -518,7 +551,10 @@ fn main() -> Result<()> {
                     return;
                 }
                 for p in paths {
-                    reveal(&mut app, &p);
+                    // A dropped folder opens its newest report, same as `mdv that-folder`
+                    if let Some(target) = resolve_target(&[p]) {
+                        reveal(&mut app, &target);
+                    }
                 }
             }
 
@@ -1021,9 +1057,15 @@ fn resolve_target(args: &[PathBuf]) -> Option<PathBuf> {
     }
 }
 
+/// True for a path a drop may open: a readable file, or a folder whose newest
+/// report will be opened instead. Dropping something this window cannot display
+/// (`x.png`, `archive.zip`) is ignored rather than rendered as mojibake.
+fn is_droppable(path: &Path) -> bool {
+    path.is_dir() || inbox::is_markdown(path) || mdv_core::plain::is_plain_path(path)
+}
+
 /// The most recently modified Markdown in a directory, so a bare `mdv` opens the newest report.
-fn newest_markdown(dir: &Path) -> Option<PathBuf> {
-    let mut best: Option<(SystemTime, PathBuf)> = None;
+fn newest_markdown(dir: &Path) -> Option<PathBuf> {    let mut best: Option<(SystemTime, PathBuf)> = None;
     let entries = std::fs::read_dir(dir).ok()?;
 
     for entry in entries.flatten() {
@@ -1066,8 +1108,27 @@ mod tests {
     }
 
     #[test]
-    fn a_report_closed_twice_is_stacked_once() {
-        let mut closed = Vec::new();
+    fn only_displayable_paths_can_be_dropped() {
+        assert!(is_droppable(Path::new("reports/audit.md")));
+        assert!(is_droppable(Path::new("runs/agent.log")));
+        assert!(is_droppable(Path::new("out.txt")));
+        // A drop this window cannot render is ignored, not shown as mojibake
+        assert!(!is_droppable(Path::new("shot.png")));
+        assert!(!is_droppable(Path::new("archive.zip")));
+        assert!(!is_droppable(Path::new("src/main.rs")), "source files are not readable yet");
+
+        // A folder is droppable even though it is not a file: it means "newest report inside"
+        let dir = std::env::current_dir()
+            .unwrap()
+            .join(format!("mdv-drop-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        assert!(is_droppable(&dir));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_report_closed_twice_is_stacked_once() {        let mut closed = Vec::new();
         push_closed(&mut closed, PathBuf::from("a.md"));
         push_closed(&mut closed, PathBuf::from("b.md"));
         push_closed(&mut closed, PathBuf::from("a.md"));

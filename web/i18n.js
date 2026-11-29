@@ -42,6 +42,8 @@
 
       "error.render": "（此块渲染失败）",
 
+      "drop.hint": "松开即可打开（报告、日志，或文件夹里最新的一份）",
+
       "empty.title": "没有打开的报告",
       "empty.hint": "点右上角「⌕ 打开」或按 Ctrl+P 挑一份。",
       "empty.usage": "也可以从命令行：mdv 某个.md 或 mdv 报告目录",
@@ -105,6 +107,8 @@
       "toast.noClosedTab": "No closed tab left to restore",
 
       "error.render": "(this block failed to render)",
+
+      "drop.hint": "Drop to open (a report, a log, or the newest file in a folder)",
 
       "empty.title": "No report open",
       "empty.hint": "Click “⌕ Open” in the top right, or press Ctrl+P.",
