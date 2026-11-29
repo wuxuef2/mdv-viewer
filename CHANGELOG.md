@@ -21,6 +21,11 @@ A Markdown report viewer in Rust, built for the "code is no longer hand-written,
 - mermaid flowcharts and sequence diagrams rendered inline, degrading to source on syntax errors.
 - Full GFM (tables, task lists, footnotes, autolinks) plus Chinese typography (no `justify`, no punctuation at line starts).
 
+### Diff view
+
+- `mdv --diff` renders the repository's uncommitted changes (`--staged`, `--path`): dual line numbers, word-level marks, hunks in the outline, click a line number to copy `@path:line`, and live refresh while files change.
+- Untracked files are rendered as additions; running outside a repository is a clean error instead of an empty window.
+
 ### Interface
 
 - UI language setting (`auto` / `中文` / `EN`) in the toolbar, persisted across restarts. `auto` follows the system locale; an explicit choice wins; `MDV_LANG` overrides detection.

@@ -191,6 +191,12 @@ pub fn t(key: &str) -> &'static str {
         (Lang::En, "toast.mermaidFailed") => "Could not decompress the diagram renderer",
         (Lang::Zh, "title.untitled") => "未命名",
         (Lang::En, "title.untitled") => "untitled",
+        (Lang::Zh, "diff.title") => "代码改动",
+        (Lang::En, "diff.title") => "Changes",
+        (Lang::Zh, "diff.staged") => "已暂存的改动",
+        (Lang::En, "diff.staged") => "staged changes",
+        (Lang::Zh, "diff.workingTree") => "工作区改动",
+        (Lang::En, "diff.workingTree") => "working tree",
         _ => "?",
     }
 }

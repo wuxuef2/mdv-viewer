@@ -51,7 +51,18 @@
 
       "lang.auto": "自动",
       "lang.zh": "中文",
-      "lang.en": "EN"
+      "lang.en": "EN",
+
+      "diff.empty": "工作区没有改动",
+      "diff.binary": "二进制文件，无文本差异",
+      "diff.status.modified": "已修改",
+      "diff.status.added": "新增",
+      "diff.status.deleted": "删除",
+      "diff.status.renamed": "重命名",
+      "diff.status.binary": "二进制",
+      "diff.renamedFrom": "来自",
+      "diff.oldSide": "（已删除行）",
+      "diff.hint": "点行号可复制引用"
     },
 
     en: {
@@ -96,7 +107,18 @@
 
       "lang.auto": "Auto",
       "lang.zh": "中文",
-      "lang.en": "EN"
+      "lang.en": "EN",
+
+      "diff.empty": "No uncommitted changes",
+      "diff.binary": "binary file, no textual diff",
+      "diff.status.modified": "modified",
+      "diff.status.added": "added",
+      "diff.status.deleted": "deleted",
+      "diff.status.renamed": "renamed",
+      "diff.status.binary": "binary",
+      "diff.renamedFrom": "from",
+      "diff.oldSide": " (removed line)",
+      "diff.hint": "click a line number to copy a reference"
     }
   };
 

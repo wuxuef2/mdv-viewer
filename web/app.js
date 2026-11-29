@@ -55,6 +55,22 @@
   };
   const basename = (p) => String(p || "").split("/").pop();
 
+  // Diff mode: a line number is a reference to a source line, which is the whole
+  // point of reading a diff here rather than in a terminal. Click to copy it.
+  document.addEventListener("click", (e) => {
+    const no = e.target.closest ? e.target.closest(".dno") : null;
+    if (!no) return;
+    const row = no.closest("tr");
+    const file = row ? row.dataset.file : "";
+    const line = no.dataset.line;
+    if (!file || !line) return;
+    e.preventDefault();
+    const removed = no.dataset.side === "old" ? T("diff.oldSide") : "";
+    // The reference must be pasteable into a prompt unchanged, so the suffix
+    // stays outside the @path:line form.
+    post({ cmd: "copy", text: "@" + file + ":" + line + removed });
+  });
+
   /* ==================== block construction ==================== */
 
   // Rust sends content only and the frontend adds the shell, so positional metadata
@@ -63,6 +79,17 @@
     const el = document.createElement("div");
     el.className = "blk";
     el.innerHTML = String(html);
+    el.querySelectorAll("[data-i18n-key]").forEach((n) => {
+      n.textContent = T(n.dataset.i18nKey);
+    });
+
+    // A line number's tooltip is the reference itself, so it needs no words.
+    el.querySelectorAll(".dno").forEach((n) => {
+      const row = n.closest("tr");
+      const file = row ? row.dataset.file : "";
+      if (file) n.title = "@" + file + ":" + n.dataset.line;
+    });
+
     const failed = el.querySelector(".mdv-error");
     if (failed) failed.textContent = T("error.render");
 
@@ -371,7 +398,9 @@
     outline = list || [];
     const frag = document.createDocumentFragment();
 
-    if (!outline.length) {
+    // In diff mode an empty outline means "no changes", which the article already
+    // says; "this report has no headings" would be the wrong word for it.
+    if (!outline.length && !document.body.classList.contains("diff-mode")) {
       const empty = document.createElement("div");
       empty.className = "empty";
       empty.textContent = T("outline.empty");
@@ -515,6 +544,8 @@
 
   function open(msg) {
     docPath = msg.path || "";
+    // Diff mode has no tabs and no inbox; the sidebar becomes pure hunk outline.
+    document.body.classList.toggle("diff-mode", !!msg.diff);
     activeTab = msg.tabId || activeTab;
     relpathEl.textContent = msg.relPath || docPath;
     relpathEl.title = docPath;

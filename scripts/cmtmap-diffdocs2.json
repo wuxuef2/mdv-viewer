@@ -1,0 +1,14 @@
+{
+  "CHANGELOG.md": {
+    "### Interface": "### Diff view\n\n- `mdv --diff` renders the repository's uncommitted changes (`--staged`, `--path`): dual line numbers, word-level marks, hunks in the outline, click a line number to copy `@path:line`, and live refresh while files change.\n- Untracked files are rendered as additions; running outside a repository is a clean error instead of an empty window.\n\n### Interface"
+  },
+  "CHANGELOG.zh-CN.md": {
+    "### 界面": "### 读代码改动\n\n- `mdv --diff` 渲染仓库的未提交改动（`--staged`、`--path`）：双行号、词级标记、hunk 进大纲、点行号复制 `@path:line`，文件变化时实时刷新。\n- 未跟踪的新文件按新增渲染；不在仓库里运行会明确报错，而不是弹一个空窗口。\n\n### 界面"
+  },
+  "AGENTS.md": {
+    "cargo test                                                    # 60 unit tests (46 core + 14 app)": "cargo test                                                    # 79 unit tests (63 core + 16 app)"
+  },
+  "AGENTS.zh-CN.md": {
+    "cargo test                                                    # 60 个单元测试（core 46 + app 14）": "cargo test                                                    # 79 个单元测试（core 63 + app 16）"
+  }
+}

@@ -27,6 +27,8 @@
   --diff-del-fg: #ffa198;
   --diff-hunk-fg: #79c0ff;
   --diff-head-fg: #8b93a3;
+  --diff-add-word: #2a6b3c;
+  --diff-del-word: #7d2f31;
 }
 
 @media (prefers-color-scheme: light) {
@@ -51,6 +53,8 @@
     --diff-del-fg: #cf222e;
     --diff-hunk-fg: #0969da;
     --diff-head-fg: #7a8290;
+    --diff-add-word: #abf2bc;
+    --diff-del-word: #ffc1bd;
   }
 }
 
@@ -484,6 +488,130 @@ pre[data-lang]::before {
   padding-right: 16px;
 }
 .blk-diff > pre > code { font-size: 12.2px; }
+
+/* ---------- diff view (mdv --diff) ---------- */
+/* A diff is not prose: it wants every column the window can spare, so the
+   reading measure is lifted only in this mode. */
+body.diff-mode .prose { max-width: none; }
+
+.dsummary {
+  display: flex;
+  gap: 12px;
+  align-items: baseline;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--fg-dim);
+  padding: 2px 0 12px;
+}
+.drev { color: var(--fg); }
+.dcounts { display: flex; gap: 8px; }
+.dadd { color: var(--diff-add-fg); font-weight: 600; }
+.ddel { color: var(--diff-del-fg); font-weight: 600; }
+
+.dhead {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 24px 0 0;
+  padding: 7px 12px;
+  background: var(--bg-soft);
+  border: 1px solid var(--line);
+  border-radius: 6px 6px 0 0;
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+}
+.dhead .dcounts { margin-left: auto; }
+.dpath { font-weight: 600; color: var(--fg-strong); }
+.dstatus {
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: .05em;
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  color: var(--fg-dim);
+}
+.dstatus-added { color: var(--diff-add-fg); }
+.dstatus-deleted { color: var(--diff-del-fg); }
+.drename, .doldpath { color: var(--fg-dim); font-size: 11.5px; }
+
+.dhunk {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--diff-hunk-fg);
+  background: var(--bg-soft);
+  padding: 4px 12px;
+  border-left: 1px solid var(--line);
+  border-right: 1px solid var(--line);
+  white-space: pre;
+  overflow-x: auto;
+}
+.dsec {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--fg-dim);
+  background: var(--bg-soft);
+  padding: 0 12px 5px;
+  border-left: 1px solid var(--line);
+  border-right: 1px solid var(--line);
+  white-space: pre;
+  overflow-x: auto;
+}
+
+.dtable {
+  width: 100%;
+  border-collapse: collapse;
+  border: 1px solid var(--line);
+  border-radius: 0 0 6px 6px;
+  background: var(--code-bg);
+  font-family: var(--font-mono);
+  font-size: 12.2px;
+  margin-bottom: 18px;
+  table-layout: fixed;
+}
+/* The number cell is the click target, so padding lives on the anchor rather
+   than on the cell: a 7px-wide link is impossible to hit reliably. */
+.dtable td { padding: 0; vertical-align: top; }
+.dn {
+  width: 3.6em;
+  text-align: right;
+  color: var(--fg-dim);
+  opacity: .6;
+  user-select: none;
+  font-variant-numeric: tabular-nums;
+}
+.dno {
+  display: block;
+  padding: 0 8px;
+  color: inherit;
+  text-decoration: none;
+  cursor: pointer;
+}
+.dno:hover { color: var(--accent); opacity: 1; text-decoration: underline; }
+.dm { width: 1.4em; padding-left: 4px; color: var(--fg-dim); user-select: none; }
+.dc { padding: 0 8px; white-space: pre-wrap; word-break: break-word; }
+
+.dr-add { background: var(--diff-add-bg); }
+.dr-del { background: var(--diff-del-bg); }
+.dr-add .dc, .dr-add .dm { color: var(--diff-add-fg); }
+.dr-del .dc, .dr-del .dm { color: var(--diff-del-fg); }
+.dr-marker .dmark { color: var(--fg-dim); font-style: italic; }
+
+.dw { border-radius: 2px; padding: 0 1px; }
+.dr-add .dw { background: var(--diff-add-word); }
+.dr-del .dw { background: var(--diff-del-word); }
+
+.dnote, .dempty {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--fg-dim);
+  padding: 12px;
+  border: 1px dashed var(--line);
+  border-radius: 6px;
+  margin: 6px 0 18px;
+}
+
+body.diff-mode .side-head[data-i18n="side.inbox"], body.diff-mode #inbox { display: none; }
 
 .table-wrap { overflow-x: auto; margin: 1.2em 0; border-radius: 7px; border: 1px solid var(--line); }
 table { border-collapse: collapse; width: 100%; font-size: .93em; }

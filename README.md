@@ -76,6 +76,27 @@ The preference lives in `%LOCALAPPDATA%\mdv\config.json`, falling back to next-t
 
 Document content is never touched — only the interface chrome switches language.
 
+## Diff mode
+
+```powershell
+mdv --diff                  # everything uncommitted, against HEAD
+mdv --diff --staged         # staged only
+mdv --diff --path services  # limit to a subdirectory
+```
+
+This answers "what did the agent just change?" in the window you are already reading in. It reads; it does not edit, so it is not a replacement for an IDE diff.
+
+What it gives you:
+
+- **Dual line numbers** (old and new), so a reference is unambiguous
+- **Word-level marks**: only the words that actually differ are highlighted, not whole lines
+- **Hunks in the outline**, so the sidebar doubles as navigation in a 40-hunk change
+- **Click a line number** to copy `@path:line` for pasting back into a prompt; deleted lines say so
+- **Live**: the repository is watched, so the view follows an agent's edits within ~150ms without moving your scroll position
+- **Untracked files included** -- `git diff` never shows them, and "a new file appeared" is exactly what must not be missed
+
+Limits, stated plainly: unified only (no side-by-side), read-only, no hunk folding, and it shows uncommitted work against `HEAD`. For "what changed in this PR", use GitHub or ask the agent to write a report.
+
 ### Keys
 
 | Key | Action |

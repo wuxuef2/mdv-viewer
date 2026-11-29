@@ -6,6 +6,7 @@
 //!   3. keep several reports open in tabs, with VS Code muscle memory;
 //!   4. press y on a selection to copy an `@path:lines` quote back to the agent.
 
+mod diffview;
 mod i18n;
 mod single;
 mod web;
@@ -61,6 +62,9 @@ struct App {
     seen: HashMap<PathBuf, SystemTime>,
     /// Inbox contents, newest first
     entries: Vec<mdv_core::Entry>,
+    /// Set in `--diff` mode. When present the window shows the repository diff
+    /// instead of report tabs; the two views never mix.
+    diff: Option<diffview::DiffView>,
 }
 
 impl App {
@@ -74,6 +78,7 @@ impl App {
             root,
             seen: HashMap::new(),
             entries: Vec::new(),
+            diff: None,
         }
     }
 
@@ -171,6 +176,18 @@ impl App {
     after_help = "If an instance is already running this hands the files to it instead of opening a new window."
 )]
 struct Cli {
+    /// Show the repository's uncommitted changes instead of a Markdown report
+    #[arg(long)]
+    diff: bool,
+
+    /// With --diff: show only staged changes
+    #[arg(long)]
+    staged: bool,
+
+    /// With --diff: limit to a path inside the repository
+    #[arg(long, value_name = "PATH")]
+    path: Option<String>,
+
     /// Markdown files to open (several allowed); a directory opens its newest report
     #[arg(value_name = "PATH")]
     paths: Vec<PathBuf>,
@@ -179,7 +196,8 @@ struct Cli {
 fn main() -> Result<()> {
     // Resolve the UI language before anything can render.
     i18n::load();
-    let args = Cli::parse().paths;
+    let cli = Cli::parse();
+    let args = cli.paths.clone();
 
     // Files from the command line that actually exist
     let arg_files: Vec<PathBuf> = args.iter().filter(|p| p.is_file()).cloned().collect();
@@ -195,8 +213,24 @@ fn main() -> Result<()> {
 
     let mut app = App::new(root, catalog);
 
+    // Diff mode: read the repository's uncommitted changes. The working directory
+    // decides which repository, so `mdv --diff` works from anywhere inside one.
+    if cli.diff {
+        let label = if cli.staged {
+            i18n::t("diff.staged").to_string()
+        } else {
+            i18n::t("diff.workingTree").to_string()
+        };
+        let view = diffview::DiffView::load(Path::new("."), cli.staged, cli.path.clone(), label)?;
+        app.diff = Some(view);
+    }
+
+    // Diff mode shows one repository view and never opens report tabs.
+
     // Open one tab per file argument; with no arguments, open the newest report here
-    if arg_files.is_empty() {
+    if app.diff.is_some() {
+        // nothing to open
+    } else if arg_files.is_empty() {
         if let Some(p) = resolve_target(&args) {
             app.open(p);
         }
@@ -255,23 +289,38 @@ fn main() -> Result<()> {
     // Needed to start watchers for tabs opened later (the closure has no EventLoop, so hold one)
     let changed_proxy = event_loop.create_proxy();
 
-    // Refresh the inbox when the tree changes (recursive, so new subdirectories are noticed)
-    let dir_proxy = event_loop.create_proxy();
-    if let Err(e) = mdv_core::watch::spawn_debounced_recursive(&app.root, move || {
-        let _ = dir_proxy.send_event(UserEvent::DirChanged);
-    }) {
-        eprintln!("inbox watch failed (quick open still works): {e}");
+    // In diff mode the interesting tree is the repository, and every extension
+    // matters: a `.go` change is exactly what we want to notice.
+    if app.diff.is_some() {
+        let watch_root = app.diff.as_ref().map(|d| d.repo.clone()).unwrap_or_default();
+        let proxy = event_loop.create_proxy();
+        if let Err(e) = mdv_core::watch::spawn_debounced_recursive_all(&watch_root, move || {
+            let _ = proxy.send_event(UserEvent::DirChanged);
+        }) {
+            eprintln!("repository watch failed (no auto refresh): {e}");
+        }
+    } else {
+        let dir_proxy = event_loop.create_proxy();
+        let root = app.root.clone();
+        if let Err(e) = mdv_core::watch::spawn_debounced_recursive(&root, move || {
+            let _ = dir_proxy.send_event(UserEvent::DirChanged);
+        }) {
+            eprintln!("inbox watch failed (quick open still works): {e}");
+        }
+        app.refresh_inbox();
     }
-    app.refresh_inbox();
 
-    // Single-instance forwarding: later mdv processes hand their files to us
-    let open_proxy = event_loop.create_proxy();
-    if single::spawn_server(move |paths| {
-        let _ = open_proxy.send_event(UserEvent::OpenPaths(paths));
-    })
-    .is_none()
-    {
-        eprintln!("single-instance forwarding unavailable; every launch opens a new window");
+    // Single-instance forwarding: later mdv processes hand their files to us.
+    // Skipped in diff mode, where a handed-over file would have nowhere to go.
+    if app.diff.is_none() {
+        let open_proxy = event_loop.create_proxy();
+        if single::spawn_server(move |paths| {
+            let _ = open_proxy.send_event(UserEvent::OpenPaths(paths));
+        })
+        .is_none()
+        {
+            eprintln!("single-instance forwarding unavailable; every launch opens a new window");
+        }
     }
 
     let mut clipboard = arboard::Clipboard::new().ok();
@@ -320,6 +369,16 @@ fn main() -> Result<()> {
             }
 
             Event::UserEvent(UserEvent::DirChanged) => {
+                // In diff mode a tree change means the changes themselves changed.
+                let patch = app.diff.as_mut().and_then(|d| d.refresh());
+                if app.diff.is_some() {
+                    if let Some(p) = patch {
+                        debug_patch(&p);
+                        push(&webview, &patch_js(&p));
+                    }
+                    window.set_title(&window_title(&app));
+                    return;
+                }
                 app.refresh_inbox();
                 push(&webview, &inbox_js(&app));
             }
@@ -586,6 +645,23 @@ fn inbox_js(app: &App) -> String {
 
 /// Full contents of the active tab.
 fn open_js(app: &App) -> String {
+    // Diff mode has no tabs; it renders the repository view as one document.
+    if let Some(d) = app.diff.as_ref() {
+        let (files, add, del) = d.summary();
+        let payload = serde_json::json!({
+            "tabId": 0,
+            "path": display_path(&d.repo),
+            "relPath": &d.label,
+            "title": &d.label,
+            "rev": d.rev,
+            "blocks": d.blocks_html(),
+            "tailDraft": false,
+            "outline": &d.outline,
+            "diff": { "files": files, "add": add, "del": del },
+        });
+        return format!("window.mdv.open({})", js_of(&payload));
+    }
+
     let Some(t) = app.tabs.get(app.active) else {
         return String::from("window.mdv.empty()");
     };
@@ -630,6 +706,14 @@ fn debug_patch(p: &Patch) {
 }
 
 fn window_title(app: &App) -> String {
+    if let Some(d) = app.diff.as_ref() {
+        let repo = d
+            .repo
+            .file_name()
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        return format!("{} · {} — mdv", i18n::t("diff.title"), repo);
+    }
     match app.active_doc() {
         Some(d) if d.title.is_empty() => format!("{} — mdv", i18n::t("title.untitled")),
         Some(d) => format!("{} — mdv", d.title),
