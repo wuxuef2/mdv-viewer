@@ -2,7 +2,7 @@
 
 > **这不是对外文档。** 它是给"下一轮会话"或未来自己的接力说明，所以中文单语，
 > 不按 README 那套中英成对的规则维护。
-> 最后更新：v0.2.0 发布完成后，61 个提交。
+> 最后更新：v0.2.0 发布完成后，62 个提交。
 
 ---
 
@@ -21,7 +21,7 @@
 ```
 仓库      git@github.com:wuxuef2/mdv-viewer.git   (public, MIT)
 HEAD      `git log -1`：v0.2.0 的 tag 指向的那个提交
-提交数    61
+提交数    62
 标签      v0.1.0 -> 79a534d   v0.2.0 -> 已推送
 测试      109 通过（core 83 + app 26）
 release   v0.2.0 已发布 https://github.com/wuxuef2/mdv-viewer/releases/tag/v0.2.0
