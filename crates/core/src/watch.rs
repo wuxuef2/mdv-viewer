@@ -24,7 +24,7 @@ pub fn spawn_debounced<F>(target: &Path, on_change: F) -> notify::Result<()>
 where
     F: Fn() + Send + 'static,
 {
-    spawn(target, false, on_change)
+    spawn(target, false, true, on_change)
 }
 
 /// Recursive variant, used to notice reports appearing anywhere in the tree.
@@ -32,10 +32,22 @@ pub fn spawn_debounced_recursive<F>(target: &Path, on_change: F) -> notify::Resu
 where
     F: Fn() + Send + 'static,
 {
-    spawn(target, true, on_change)
+    spawn(target, true, true, on_change)
 }
 
-fn spawn<F>(target: &Path, recursive: bool, on_change: F) -> notify::Result<()>
+/// Recursive and **not** limited to Markdown.
+///
+/// Diff mode cares about every file in the repository, so the extension filter
+/// that makes the inbox quiet would make it stale. `.git` internals are still
+/// ignored: `git diff` itself touches them, and reacting to that would loop.
+pub fn spawn_debounced_recursive_all<F>(target: &Path, on_change: F) -> notify::Result<()>
+where
+    F: Fn() + Send + 'static,
+{
+    spawn(target, true, false, on_change)
+}
+
+fn spawn<F>(target: &Path, recursive: bool, markdown_only: bool, on_change: F) -> notify::Result<()>
 where
     F: Fn() + Send + 'static,
 {
@@ -83,7 +95,7 @@ where
             loop {
                 match rx.recv_timeout(Duration::from_millis(500)) {
                     Ok(ev) => {
-                        if !interesting(&ev, want_file.as_deref()) {
+                        if !interesting(&ev, want_file.as_deref(), markdown_only) {
                             continue;
                         }
                         // Coalesce the burst: stop after 150ms of quiet,
@@ -111,7 +123,7 @@ where
     Ok(())
 }
 
-fn interesting(ev: &Event, want_file: Option<&std::ffi::OsStr>) -> bool {
+fn interesting(ev: &Event, want_file: Option<&std::ffi::OsStr>, markdown_only: bool) -> bool {
     use notify::EventKind;
 
     match ev.kind {
@@ -125,6 +137,13 @@ fn interesting(ev: &Event, want_file: Option<&std::ffi::OsStr>) -> bool {
     }
 
     ev.paths.iter().any(|p| {
+        // `.git` churns constantly and reacting to it would feed back into git itself
+        if p.components()
+            .any(|c| c.as_os_str().eq_ignore_ascii_case(".git"))
+        {
+            return false;
+        }
+
         // Ignore temp files, which usually end in .tmp or ~
         let is_tempish = p
             .file_name()
@@ -141,7 +160,7 @@ fn interesting(ev: &Event, want_file: Option<&std::ffi::OsStr>) -> bool {
                 // During a rename-replace the name may briefly not match; fall back to the extension
                     || (is_markdown(p) && p.file_name() == Some(want))
             }
-            None => is_markdown(p),
+            None => !markdown_only || is_markdown(p),
         }
     })
 }
@@ -170,7 +189,7 @@ mod tests {
     #[test]
     fn ignores_non_markdown() {
         let e = ev(notify::EventKind::Modify(ModifyKind::Any), vec!["a.txt"]);
-        assert!(!interesting(&e, None));
+        assert!(!interesting(&e, None, true));
     }
 
     #[test]
@@ -179,7 +198,7 @@ mod tests {
             notify::EventKind::Create(CreateKind::File),
             vec!["reports/a.md"],
         );
-        assert!(interesting(&e, None));
+        assert!(interesting(&e, None, true));
     }
 
     #[test]
@@ -188,7 +207,29 @@ mod tests {
             notify::EventKind::Modify(ModifyKind::Any),
             vec![".a.md.tmp"],
         );
-        assert!(!interesting(&e, None));
+        assert!(!interesting(&e, None, true));
+    }
+
+    #[test]
+    fn unfiltered_mode_accepts_any_extension() {
+        let e = ev(notify::EventKind::Modify(ModifyKind::Any), vec!["main.go"]);
+        assert!(!interesting(&e, None, true), "markdown-only mode ignores it");
+        assert!(interesting(&e, None, false), "diff mode must not");
+    }
+
+    #[test]
+    fn git_internals_are_always_ignored() {
+        let e = ev(
+            notify::EventKind::Modify(ModifyKind::Any),
+            vec![".git/index"],
+        );
+        assert!(!interesting(&e, None, false), "reacting to .git would loop");
+
+        let e = ev(
+            notify::EventKind::Modify(ModifyKind::Any),
+            vec!["repo/.git/refs/heads/main"],
+        );
+        assert!(!interesting(&e, None, false));
     }
 
     #[test]
@@ -197,12 +238,12 @@ mod tests {
             notify::EventKind::Modify(ModifyKind::Any),
             vec!["dir/other.md"],
         );
-        assert!(!interesting(&e, Some(OsStr::new("target.md"))));
+        assert!(!interesting(&e, Some(OsStr::new("target.md")), true));
 
         let e = ev(
             notify::EventKind::Modify(ModifyKind::Any),
             vec!["dir/target.md"],
         );
-        assert!(interesting(&e, Some(OsStr::new("target.md"))));
+        assert!(interesting(&e, Some(OsStr::new("target.md")), true));
     }
 }
