@@ -441,11 +441,21 @@ fn patch_js(p: &Patch) -> String {
 
 fn debug_patch(p: &Patch) {
     if std::env::var_os("MDV_DEBUG").is_some() {
+        let kinds: Vec<&str> = p
+            .ops
+            .iter()
+            .map(|o| match o {
+                mdv_core::Op::Keep { .. } => "keep",
+                mdv_core::Op::Del { .. } => "del",
+                mdv_core::Op::Ins { .. } => "ins",
+                mdv_core::Op::Inner { .. } => "INNER",
+            })
+            .collect();
         eprintln!(
-            "patch rev={} total={} ops={}",
+            "patch rev={} total={} ops=[{}]",
             p.rev,
             p.total,
-            p.ops.len()
+            kinds.join(" ")
         );
     }
 }
