@@ -13,7 +13,7 @@ use anyhow::Result;
 use mdv_core::doc::Doc;
 use mdv_core::inbox;
 use mdv_core::patch::Patch;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 use tao::dpi::LogicalSize;
@@ -25,6 +25,8 @@ use wry::WebViewBuilder;
 /// 快速打开的扫描深度与文件数上限 —— 够用，且不会在巨型仓库里卡住启动。
 const SCAN_DEPTH: usize = 4;
 const SCAN_LIMIT: usize = 3000;
+/// 收件箱最多列这么多份
+const INBOX_LIMIT: usize = 60;
 
 /// 从后台线程投递到 UI 线程的事件。
 enum UserEvent {
@@ -34,6 +36,8 @@ enum UserEvent {
     Ipc(String),
     /// 另一个 mdv 进程把手上的文件交接过来了（空列表 = 只是叫我把窗口拿到前面）
     OpenPaths(Vec<PathBuf>),
+    /// 报告目录里有增删（用于刷新收件箱）
+    DirChanged,
 }
 
 struct Tab {
@@ -51,6 +55,10 @@ struct App {
     catalog: Vec<PathBuf>,
     /// 扫描根目录（显示相对路径用）
     root: PathBuf,
+    /// 每份报告「我上次看到的是哪个版本」，比它新就是未读
+    seen: HashMap<PathBuf, SystemTime>,
+    /// 收件箱内容（按 mtime 倒序）
+    entries: Vec<mdv_core::Entry>,
 }
 
 impl App {
@@ -62,6 +70,22 @@ impl App {
             watched: HashSet::new(),
             catalog,
             root,
+            seen: HashMap::new(),
+            entries: Vec::new(),
+        }
+    }
+
+    /// 重扫目录，刷新收件箱。
+    fn refresh_inbox(&mut self) {
+        self.entries = mdv_core::entries(&self.root, SCAN_DEPTH, INBOX_LIMIT, &self.seen);
+    }
+
+    /// 记下「这份报告我看到过了」。
+    fn mark_seen(&mut self, path: &Path) {
+        if let Ok(meta) = std::fs::metadata(path) {
+            if let Ok(mtime) = meta.modified() {
+                self.seen.insert(path.to_path_buf(), mtime);
+            }
         }
     }
 
@@ -168,6 +192,12 @@ fn main() -> Result<()> {
         }
     }
 
+    // 启动就打开的报告天然算「看过了」，否则自己带着未读点很奇怪
+    let opened: Vec<PathBuf> = app.tabs.iter().map(|t| t.doc.path.clone()).collect();
+    for p in &opened {
+        app.mark_seen(p);
+    }
+
     let mut builder = EventLoopBuilder::<UserEvent>::with_user_event();
     let event_loop = builder.build();
 
@@ -209,6 +239,15 @@ fn main() -> Result<()> {
 
     // 运行期新开标签时要用它起监听（闭包里拿不到 EventLoop，只能提前持有）
     let changed_proxy = event_loop.create_proxy();
+
+    // 报告目录有增删时刷新收件箱（递归，才看得见新建的子目录）
+    let dir_proxy = event_loop.create_proxy();
+    if let Err(e) = mdv_core::watch::spawn_debounced_recursive(&app.root, move || {
+        let _ = dir_proxy.send_event(UserEvent::DirChanged);
+    }) {
+        eprintln!("收件箱监听失败（仍可快速打开）: {e}");
+    }
+    app.refresh_inbox();
 
     // 单实例转发：后来的 mdv 进程把文件交给我们
     let open_proxy = event_loop.create_proxy();
@@ -254,9 +293,20 @@ fn main() -> Result<()> {
                         push(&webview, &patch_js(&p));
                     }
                 }
+                // 正在看的这份就是已读；别的报告变了就在收件箱里打未读点
+                if is_active {
+                    app.mark_seen(&path);
+                }
+                app.refresh_inbox();
+                push(&webview, &inbox_js(&app));
                 // 标题可能变了（agent 改了一级标题），标签栏要跟上
                 push(&webview, &state_js(&app));
                 window.set_title(&window_title(&app));
+            }
+
+            Event::UserEvent(UserEvent::DirChanged) => {
+                app.refresh_inbox();
+                push(&webview, &inbox_js(&app));
             }
 
             Event::UserEvent(UserEvent::OpenPaths(paths)) => {
@@ -269,7 +319,10 @@ fn main() -> Result<()> {
                 for p in paths {
                     app.open(p.clone());
                     spawn_watch(&mut app, changed_proxy.clone(), &p);
+                    app.mark_seen(&p);
                 }
+                app.refresh_inbox();
+                push(&webview, &inbox_js(&app));
                 push(&webview, &state_js(&app));
                 push(&webview, &open_js(&app));
                 window.set_title(&window_title(&app));
@@ -286,6 +339,8 @@ fn main() -> Result<()> {
 
                 match value.get("cmd").and_then(|c| c.as_str()) {
                     Some("ready") => {
+                        app.refresh_inbox();
+                        push(&webview, &inbox_js(&app));
                         push(&webview, &state_js(&app));
                         push(&webview, &open_js(&app));
                         window.set_title(&window_title(&app));
@@ -298,6 +353,9 @@ fn main() -> Result<()> {
                         let path = PathBuf::from(path);
                         app.open(path.clone());
                         spawn_watch(&mut app, changed_proxy.clone(), &path);
+                        app.mark_seen(&path);
+                        app.refresh_inbox();
+                        push(&webview, &inbox_js(&app));
                         push(&webview, &state_js(&app));
                         push(&webview, &open_js(&app));
                         window.set_title(&window_title(&app));
@@ -306,6 +364,11 @@ fn main() -> Result<()> {
                     Some("activate") => {
                         if let Some(id) = value.get("id").and_then(|v| v.as_u64()) {
                             app.activate(id);
+                            if let Some(p) = app.active_doc().map(|d| d.path.clone()) {
+                                app.mark_seen(&p);
+                            }
+                            app.refresh_inbox();
+                            push(&webview, &inbox_js(&app));
                             push(&webview, &state_js(&app));
                             push(&webview, &open_js(&app));
                             window.set_title(&window_title(&app));
@@ -338,6 +401,8 @@ fn main() -> Result<()> {
                                 push(&webview, &patch_js(&p));
                             }
                         }
+                        app.refresh_inbox();
+                        push(&webview, &inbox_js(&app));
                     }
 
                     Some("resync") => {
@@ -467,6 +532,27 @@ fn state_js(app: &App) -> String {
         js_of(&tabs),
         app.active_id().unwrap_or(0)
     )
+}
+
+/// 收件箱内容。
+fn inbox_js(app: &App) -> String {
+    let items: Vec<serde_json::Value> = app
+        .entries
+        .iter()
+        .map(|e| {
+            serde_json::json!({
+                "path": display_path(&e.path),
+                "name": e.name,
+                "dir": e.dir,
+                "unread": e.unread,
+                "mtime": e.mtime
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|d| d.as_secs())
+                    .unwrap_or(0),
+            })
+        })
+        .collect();
+    format!("window.mdv.inbox({})", js_of(&items))
 }
 
 /// 当前标签的整篇内容。
