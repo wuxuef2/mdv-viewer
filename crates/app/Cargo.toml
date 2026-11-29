@@ -19,3 +19,4 @@ anyhow = { workspace = true }
 arboard = "3"
 # 纯 Rust 后端（默认 rust_backend），不引入 C 依赖
 flate2 = "1"
+clap = { version = "4", features = ["derive"] }

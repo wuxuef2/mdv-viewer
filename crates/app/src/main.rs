@@ -10,6 +10,7 @@ mod single;
 mod web;
 
 use anyhow::Result;
+use clap::Parser;
 use mdv_core::doc::Doc;
 use mdv_core::inbox;
 use mdv_core::patch::Patch;
@@ -160,15 +161,25 @@ impl App {
     }
 }
 
+/// 命令行接口。`--version` / `--help` 由 clap 直接处理，不会走到开窗口。
+#[derive(clap::Parser)]
+#[command(
+    name = "mdv",
+    version,
+    about = "面向 agent 工作流的 Markdown 报告阅读器",
+    after_help = "已在运行时，再次执行会把文件交给已开的窗口，不会弹新窗。"
+)]
+struct Cli {
+    /// 要打开的 Markdown 文件（可给多个）；给目录则打开其中最新的一份
+    #[arg(value_name = "PATH")]
+    paths: Vec<PathBuf>,
+}
+
 fn main() -> Result<()> {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    let args = Cli::parse().paths;
 
     // 命令行上真实存在的文件
-    let arg_files: Vec<PathBuf> = args
-        .iter()
-        .map(PathBuf::from)
-        .filter(|p| p.is_file())
-        .collect();
+    let arg_files: Vec<PathBuf> = args.iter().filter(|p| p.is_file()).cloned().collect();
 
     // 已经有实例在跑 → 把文件交给它，自己安静退出。
     // 这样 agent 收尾时一句 `mdv report.md`，报告直接出现在正在看的窗口里。
@@ -655,12 +666,11 @@ fn spawn_watch(
 /* ---------------- 目标文件解析 ---------------- */
 
 /// 扫描根目录：命令行给的是文件就取它的父目录，是目录就用它本身，否则当前目录。
-fn scan_root(args: &[String]) -> PathBuf {
+fn scan_root(args: &[PathBuf]) -> PathBuf {
     match args.first() {
-        Some(arg) => {
-            let p = PathBuf::from(arg);
+        Some(p) => {
             if p.is_dir() {
-                p
+                p.clone()
             } else {
                 p.parent()
                     .filter(|d| !d.as_os_str().is_empty())
@@ -672,14 +682,13 @@ fn scan_root(args: &[String]) -> PathBuf {
     }
 }
 
-fn resolve_target(args: &[String]) -> Option<PathBuf> {
+fn resolve_target(args: &[PathBuf]) -> Option<PathBuf> {
     match args.first() {
-        Some(arg) => {
-            let p = PathBuf::from(arg);
+        Some(p) => {
             if p.is_file() {
-                Some(p)
+                Some(p.clone())
             } else if p.is_dir() {
-                newest_markdown(&p)
+                newest_markdown(p)
             } else {
                 eprintln!("路径不存在: {}", p.display());
                 None
