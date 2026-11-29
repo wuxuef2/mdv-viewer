@@ -214,6 +214,7 @@ fn main() -> Result<()> {
 
     let window = WindowBuilder::new()
         .with_title("mdv")
+        .with_window_icon(app_icon())
         .with_inner_size(LogicalSize::new(1280.0, 920.0))
         .with_min_inner_size(LogicalSize::new(620.0, 380.0))
         .build(&event_loop)?;
@@ -619,6 +620,12 @@ fn window_title(app: &App) -> String {
 }
 
 /* ---------------- 工具 ---------------- */
+
+/// 窗口图标：assets 里预渲染好的 64x64 原始 RGBA（省掉一个 PNG 解码依赖）。
+fn app_icon() -> Option<tao::window::Icon> {
+    const RGBA: &[u8] = include_bytes!("../../../assets/icon-rgba.bin");
+    tao::window::Icon::from_rgba(RGBA.to_vec(), 64, 64).ok()
+}
 
 /// Windows 路径统一成正斜杠，这样 `@path:行号` 粘给 agent 时更通用。
 fn display_path(p: &Path) -> String {
