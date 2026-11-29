@@ -12,7 +12,7 @@
 代码改动（diff）、日志和纯文本。定位是"vscode 太重"，所以拒绝编辑器和日志平台那类功能。
 
 **v0.2.0 已经发布**（tag、GitHub Release、zip + sha256 全在）。
-下一个大迭代是**分屏**，用户明确说它要单独一个版本。
+下一个大迭代是**分屏**：用户已批准，要单独发一版（v0.3.0），施工图在下面「分屏（v0.3.0）」一节。
 
 ---
 
@@ -20,16 +20,28 @@
 
 ```
 仓库      git@github.com:wuxuef2/mdv-viewer.git   (public, MIT)
-HEAD      `git log -1`：v0.2.0 的 tag 指向的那个提交
-提交数    以 `git rev-list --count HEAD` 为准（v0.2.0 时 62；别在文档里写死数字，写完就过时）
-标签      v0.1.0 -> 79a534d   v0.2.0 -> 已推送
-测试      109 通过（core 83 + app 26）
+HEAD      main = v0.2.0 的 tag + 3 个纯文档提交（无代码差异），`git log -1` 看具体
+提交数    以 `git rev-list --count HEAD` 为准（v0.2.0 发布时是 62；别在文档里写死，写完就过时）
+标签      v0.1.0 -> 79a534d   v0.2.0 -> 056c663（都已推送）
+测试      109 通过（core 83 + app 26），`cargo test` 干净
 release   v0.2.0 已发布 https://github.com/wuxuef2/mdv-viewer/releases/tag/v0.2.0
-          资产 mdv-v0.2.0-win64.zip (2,743,394 B, sha256 3311506918B2D872…)
+          资产 mdv-v0.2.0-win64.zip (2,743,394 B, sha256 3311506918B2D872…) + .sha256
+          本地与线上哈希一致，release 页匿名可访问
 工作区    干净
 ```
 
 规模：core 2960 行 / app 2131 行 / 前端 2373 行 / vendor 1.63 MB，release exe 3.75 MB。
+
+**v0.2.0 里哪些结论是"真跑过"的**（不是"编译过了"）：
+
+| 结论 | 怎么验证的 |
+|---|---|
+| 日志错误识别 | **release 二进制**打开 `reports/errors.log` 截图确认（不只是单测） |
+| 快速打开含日志 | GUI：`Ctrl+P` 输入 `log` → 列表出现 `sample.log` → Enter 开成标签 |
+| `Alt+←/→` | GUI：从 log 返回报告；另加临时 toast 确认按键确实到达页面 |
+| `Ctrl+Shift+T` | 单测（栈去重/上限）+ GUI 关掉再恢复 |
+| 拖放遮罩 | GUI 截图（含"默认隐藏"这条，抓出过一次 `hidden` 被 CSS 压掉的 bug） |
+| 流式渲染没退化 | `scripts/live-test.ps1`：追加 6 段，屏幕不动，只出「↓ 6 条更新」 |
 
 ---
 
@@ -78,32 +90,83 @@ release   v0.2.0 已发布 https://github.com/wuxuef2/mdv-viewer/releases/tag/v0
 
 | # | 缺口 | 成本 | 备注 |
 |---|---|---|---|
-| 1 | **分屏** | 1 天+ | 报告 + diff 并排。**要先做前置重构**，见下节。用户明确要求"单独一个大迭代、单独一个版本" |
+| 1 | **分屏** | 1 天+ | 报告 + diff 并排。**施工图在上面**，用户要求单独发一版（v0.3.0） |
 | 5 | 打开文件对话框 | 1 小时 | 无命令行时的入口（拖放已经覆盖大半） |
 | 7 | KaTeX 公式 | 半天 | 同 mermaid 路子 vendor 一个 gz |
 | 8 | `@file:line` 引用可点击 | 半天 | 需先支持"读任意源文件" |
 | 9 | 跨文件全文搜索 | 1 天 | 在收件箱里找"哪份报告提到 retry" |
 | 10 | 导出 PDF | 半天 | |
 
-已完成（v0.2.0）：快速打开含日志、`Alt+←/→`、`Ctrl+Shift+T`、拖放、日志里的
-脚本报错/错误堆栈/assert 识别。
+已完成（v0.2.0，都已发布）：快速打开含日志、`Alt+←/→`、`Ctrl+Shift+T`、拖放、
+日志里的脚本报错/错误堆栈/assert 识别。
 
 **不建议做**：编辑器、diff 编辑/暂存、日志查询语言、聚合、云同步、协作批注。
 
 ---
 
-## 分屏的前置障碍（重要，别直接开干）
+## 分屏（v0.3.0）：现在一步都没做，这里是完整施工图
 
-`diff` 现在**不是标签，而是整个窗口的模式**：`App.diff: Option<DiffView>`，
-存在时前端把 `body` 加上 `diff-mode`，标签集为空。
+用户已批准做分屏，并明确"单独一个大迭代、单独一个版本"。**代码里目前没有任何分屏结构**
+（`grep -i "pane|split"` 只有字符串切分），`App.diff: Option<DiffView>`（`main.rs:136`）
+仍然是"整窗口模式"。下面把这些点全列出来，照着做，不要再现场摸。
 
-所以"报告 + diff 并排"做不到，除非先做两步：
+### 第一步：`diff` 变成一种 `TabContent`（一个提交）
 
-1. **把 diff 变成一种 `TabContent`**（现在只有 `Markdown` / `Plain` 两种，见 `main.rs` 的 `Tab`）
-2. **前端把单实例状态拆成 per-pane**：`els`(26 处) `outline`(19) `activeTab`(9) `stick`(8)
-   `docPath`(6) `pending`(5) `lastInput`(3) `tabScroll`(3)，共 79 处引用
+`app.diff` 现在有 6 个接入点，全在 `main.rs`，逐个收编：
 
-第 1 步之后就能并排"两个东西"了，建议按这两步各一个提交，别一次性改完。
+| 位置 | 现在 | 收编成 |
+|---|---|---|
+| `:339` | `DiffView::load()` → `app.diff = Some(view)` | `TabContent::Diff(view)`，作为一个**标签**打开 |
+| `:346` | diff 模式下不打开文件参数 | 删掉这个特判，标签照常开 |
+| `:436` | diff 模式用 `spawn_debounced_recursive_all` 盯仓库根 | 监听器跟着标签走（diff 用 unfiltered，别的用 `markdown_only`） |
+| `:457` | diff 模式**关掉单实例转发** | 不再关掉：交接来的文件就是普通标签 |
+| `:529` | `DirChanged` 只 `diff.refresh()` 然后 `return` | 逐个 diff 标签 refresh，各自产 patch（没有 diff 标签就走原来的 inbox 刷新） |
+| `:900` `open_js()` | 特判 `"tabId": 0`、无标签集 | 走统一标签分支，`tabId` 是真的 id |
+| `:959` `window_title()` | 特判 repo 名 | 用标签标题，不再特判 |
+
+`DiffView` 的接口够用，**不用改**：`blocks_html()` / `refresh() -> Option<Patch>` /
+`summary()` / `repo` 字段。
+
+`--diff` 的用户可见行为在这一步**应当完全不变**（标签条上多一个标签，正文一模一样）——
+这就是这一步的验收标准：`mdv --diff` 截图与 v0.2.0 对比，再改一个文件看它自己刷新。
+
+### 第二步：前端状态拆成 per-pane（一个提交，最费劲）
+
+现在这些是模块级单例，共 79 处引用：
+
+| 变量 | 引用数 | 备注 |
+|---|---|---|
+| `els` | 26 | 当前窗格的块节点 |
+| `outline` | 19 | 当前窗格的大纲 |
+| `activeTab` | 9 | 要变成"哪个窗格显示哪个标签" |
+| `stick` | 8 | 跟随状态 per-pane |
+| `docPath` | 6 | |
+| `pending` | 5 | 「↓ N 条更新」计数 per-pane |
+| `lastInput` | 3 | |
+| `tabScroll` | 3 | 已经按标签存，**保留** |
+
+做法：`makePane()` 工厂返回 `{ els, outline, stick, pending, ... }`，配 `let panes = [pane0]`
+和 `let focus = 0`；函数多一个 `pane` 参数。**不要**复制粘贴出两套逻辑。
+
+同时把三处 body 级的 diff 判断降级成**窗格级**（`diff-mode` 从 `<body>` 挪到 pane 元素上）：
+
+- `app.js:788` `document.body.classList.toggle("diff-mode", !!msg.diff)`
+- `app.js:642` 大纲为空时的文案（diff 里"没有改动"与"没有标题"是两句话）
+- `style.css:516`（放宽行宽）、`style.css:631`（diff 里隐藏收件箱）
+
+### 第三步：布局与焦点（一个提交）
+
+- 切分/合并：`Ctrl+\`（加一个工具栏按钮），分隔条拖拽；先固定 50/50 也能发
+- 焦点：点哪半，键盘（`j/k`、`Ctrl+F`、`/`、`y`、`f`）就作用在哪半；`Ctrl+Tab` 只在该 pane 的标签里循环
+- 标签条：先做"每 pane 一条标签条"（比"一条标签条 + 拖拽"简单得多）
+- 新建/打开的入口（快速打开、收件箱、拖放、单实例转发）一律进**焦点窗格**
+
+### 别忘的连带项
+
+- `Alt+←/→` 的历史单元要加窗格维度（现在是 `(标签, 滚动比例)`，分屏后应是 `(窗格, 标签, 比例)`）
+- `Ctrl+Shift+T` 恢复的标签进焦点窗格
+- `live-test.ps1` 只覆盖单窗格；分屏改动后要**另外**手测"边写报告边看 diff"同时刷新
+- 版本号：这是 v0.3.0，CHANGELOG 里另起一节，不塞进 v0.2.0
 
 ---
 
@@ -210,9 +273,8 @@ cargo build --release             # 同时验证 rc.exe 图标生成
 ## 建议的下一轮起点
 
 1. **先 `cargo test` + `git log -3` 核对状态**（上面"现在的状态"那一段）
-2. **做分屏**——用户已经明确说这是"一个大迭代、单独一个版本"（下一个版本号是 v0.3.0），
-   按"diff 进窗格 → per-pane 状态 → 布局与焦点"三步走（见上面"前置障碍"），
-   建议每一步一个提交
+2. **做分屏，按上面"分屏（v0.3.0）"那张施工图走**：diff 进窗格 → per-pane 状态 → 布局与焦点，
+   一个提交一步，第一步的验收是"`--diff` 行为与 v0.2.0 逐像素一致"
 3. 分屏之后的高性价比小口子：打开文件对话框、KaTeX、`@file:line` 可点击、跨文件搜索、导出 PDF
 4. 发下一版时注意：`scripts/publish.ps1` 的**发布那一步在本机会卡住**（构建/打包/推送正常），
-   发布用 `scripts/release-payload.py` + 两条 `curl`（`docs/PUBLISHING.md` 有完整命令）
+   发布用 `scripts/release-payload.py` + 两条 `curl`（`docs/PUBLISHING.md` 有完整命令和原因）
