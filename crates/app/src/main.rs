@@ -1,14 +1,18 @@
 //! mdv —— 面向 agent 工作流的 Markdown 报告阅读器。
 //!
-//! 只做三件事：
+//! 只做四件事：
 //!   1. 把一个 .md 文件渲染得好看；
 //!   2. 文件在变化时，按块增量更新，且**不打断阅读**；
-//!   3. 选中一段文字，按 y 复制成 `@path:行号` 引用，粘回给 agent。
+//!   3. 多个报告用标签页并排开工（操作习惯对齐 VS Code）；
+//!   4. 选中一段文字，按 y 复制成 `@path:行号` 引用，粘回给 agent。
 
 mod web;
 
 use anyhow::Result;
 use mdv_core::doc::Doc;
+use mdv_core::inbox;
+use mdv_core::patch::Patch;
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 use tao::dpi::LogicalSize;
@@ -17,34 +21,149 @@ use tao::event_loop::{ControlFlow, EventLoopBuilder};
 use tao::window::WindowBuilder;
 use wry::WebViewBuilder;
 
+/// 快速打开的扫描深度与文件数上限 —— 够用，且不会在巨型仓库里卡住启动。
+const SCAN_DEPTH: usize = 4;
+const SCAN_LIMIT: usize = 3000;
+
 /// 从后台线程投递到 UI 线程的事件。
 enum UserEvent {
-    /// 文件内容变了（已防抖）
-    Changed,
+    /// 某个文件的内容变了（已防抖）
+    Changed(PathBuf),
     /// 前端 postMessage 过来的消息体（JSON）
     Ipc(String),
 }
 
-fn main() -> Result<()> {
-    let target = resolve_target();
-    let mut doc = match target.as_ref() {
-        Some(p) => match Doc::open(p) {
-            Ok(d) => Some(d),
-            Err(e) => {
-                eprintln!("无法打开 {}: {e}", p.display());
-                None
+struct Tab {
+    id: u64,
+    doc: Doc,
+}
+
+struct App {
+    tabs: Vec<Tab>,
+    active: usize,
+    next_id: u64,
+    /// 已经起了监听的文件，避免重复监听
+    watched: HashSet<PathBuf>,
+    /// 快速打开用的候选清单
+    catalog: Vec<PathBuf>,
+    /// 扫描根目录（显示相对路径用）
+    root: PathBuf,
+}
+
+impl App {
+    fn new(root: PathBuf, catalog: Vec<PathBuf>) -> Self {
+        App {
+            tabs: Vec::new(),
+            active: 0,
+            next_id: 1,
+            watched: HashSet::new(),
+            catalog,
+            root,
+        }
+    }
+
+    fn active_doc(&self) -> Option<&Doc> {
+        self.tabs.get(self.active).map(|t| &t.doc)
+    }
+
+    fn active_id(&self) -> Option<u64> {
+        self.tabs.get(self.active).map(|t| t.id)
+    }
+
+    /// 打开（或聚焦已有的）一份报告，返回是否新建。
+    fn open(&mut self, path: PathBuf) -> bool {
+        if let Some(idx) = self.tabs.iter().position(|t| t.doc.path == path) {
+            self.active = idx;
+            return false;
+        }
+        match Doc::open(&path) {
+            Ok(doc) => {
+                let id = self.next_id;
+                self.next_id += 1;
+                self.tabs.push(Tab { id, doc });
+                self.active = self.tabs.len() - 1;
+                true
             }
-        },
-        None => None,
-    };
+            Err(e) => {
+                eprintln!("无法打开 {}: {e}", path.display());
+                false
+            }
+        }
+    }
+
+    fn index_of_id(&self, id: u64) -> Option<usize> {
+        self.tabs.iter().position(|t| t.id == id)
+    }
+
+    fn close(&mut self, id: u64) {
+        if let Some(idx) = self.index_of_id(id) {
+            self.tabs.remove(idx);
+            if self.active >= self.tabs.len() {
+                self.active = self.tabs.len().saturating_sub(1);
+            } else if idx < self.active {
+                self.active -= 1;
+            }
+        }
+    }
+
+    fn activate(&mut self, id: u64) {
+        if let Some(idx) = self.index_of_id(id) {
+            self.active = idx;
+        }
+    }
+
+    /// 切到下一个/上一个标签（Ctrl+Tab 的循环语义）。
+    fn cycle(&mut self, forward: bool) {
+        if self.tabs.is_empty() {
+            return;
+        }
+        let n = self.tabs.len();
+        self.active = if forward {
+            (self.active + 1) % n
+        } else {
+            (self.active + n - 1) % n
+        };
+    }
+
+    fn tab_id_for_path(&self, path: &Path) -> Option<u64> {
+        self.tabs
+            .iter()
+            .find(|t| t.doc.path == path)
+            .map(|t| t.id)
+    }
+}
+
+fn main() -> Result<()> {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let root = scan_root(&args);
+    let catalog = inbox::scan_markdown(&root, SCAN_DEPTH, SCAN_LIMIT);
+
+    let mut app = App::new(root, catalog);
+
+    // 命令行给了几个文件就开几个标签；没给就打开当前目录里最新的那份
+    let files: Vec<PathBuf> = args
+        .iter()
+        .map(PathBuf::from)
+        .filter(|p| p.is_file())
+        .collect();
+
+    if files.is_empty() {
+        if let Some(p) = resolve_target(&args) {
+            app.open(p);
+        }
+    } else {
+        for f in files {
+            app.open(f);
+        }
+    }
 
     let mut builder = EventLoopBuilder::<UserEvent>::with_user_event();
     let event_loop = builder.build();
 
     let window = WindowBuilder::new()
-        .with_title(title_of(doc.as_ref()))
-        .with_inner_size(LogicalSize::new(1180.0, 900.0))
-        .with_min_inner_size(LogicalSize::new(520.0, 360.0))
+        .with_title("mdv")
+        .with_inner_size(LogicalSize::new(1280.0, 920.0))
+        .with_min_inner_size(LogicalSize::new(620.0, 380.0))
         .build(&event_loop)?;
 
     // IPC：JS → Rust。转发到事件循环，保证所有文档状态只在 UI 线程被碰。
@@ -57,15 +176,21 @@ fn main() -> Result<()> {
         })
         .build(&window)?;
 
-    // 监听：后台线程 → 事件循环
-    if let Some(path) = target.as_ref() {
-        let watch_proxy = event_loop.create_proxy();
-        if let Err(e) = mdv_core::watch::spawn_debounced(path, move || {
-            let _ = watch_proxy.send_event(UserEvent::Changed);
+    // 给已打开的标签各起一个监听
+    for tab in &app.tabs {
+        let path = tab.doc.path.clone();
+        let proxy = event_loop.create_proxy();
+        let fired = path.clone();
+        if let Err(e) = mdv_core::watch::spawn_debounced(&path, move || {
+            let _ = proxy.send_event(UserEvent::Changed(fired.clone()));
         }) {
             eprintln!("监听失败（仍可阅读，只是不会自动刷新）: {e}");
         }
     }
+    app.watched.extend(app.tabs.iter().map(|t| t.doc.path.clone()));
+
+    // 运行期新开标签时要用它起监听（闭包里拿不到 EventLoop，只能提前持有）
+    let changed_proxy = event_loop.create_proxy();
 
     let mut clipboard = arboard::Clipboard::new().ok();
 
@@ -80,29 +205,30 @@ fn main() -> Result<()> {
                 *control_flow = ControlFlow::Exit;
             }
 
-            Event::UserEvent(UserEvent::Changed) => {
-                let Some(d) = doc.as_mut() else { return };
-                match d.reload_from_disk() {
-                    Ok(Some(patch)) => {
-                        if debug_on() {
-                            eprintln!(
-                                "patch rev={} total={} ops={:?}",
-                                patch.rev,
-                                patch.total,
-                                patch.ops
-                            );
-                        }
-                        let js = format!("window.mdv.patch({})", js_of(&patch));
-                        push(&webview, &js);
-                        window.set_title(&title_of(Some(d)));
+            Event::UserEvent(UserEvent::Changed(path)) => {
+                let Some(id) = app.tab_id_for_path(&path) else {
+                    return;
+                };
+                let Some(idx) = app.index_of_id(id) else { return };
+                let is_active = idx == app.active;
+
+                let patch = match app.tabs[idx].doc.reload_from_disk() {
+                    Ok(p) => p,
+                    Err(e) => {
+                        eprintln!("重载失败 {}: {e}", path.display());
+                        return;
                     }
-                    Ok(None) => {
-                        if debug_on() {
-                            eprintln!("changed but no-op (len={} mtime unchanged?)", d.last_len);
-                        }
+                };
+
+                if is_active {
+                    if let Some(p) = patch {
+                        debug_patch(&p);
+                        push(&webview, &patch_js(&p));
                     }
-                    Err(e) => eprintln!("重载失败: {e}"),
                 }
+                // 标题可能变了（agent 改了一级标题），标签栏要跟上
+                push(&webview, &state_js(&app));
+                window.set_title(&window_title(&app));
             }
 
             Event::UserEvent(UserEvent::Ipc(body)) => {
@@ -113,19 +239,90 @@ fn main() -> Result<()> {
                         return;
                     }
                 };
+
                 match value.get("cmd").and_then(|c| c.as_str()) {
-                    Some("ready") => push(&webview, &open_js(doc.as_ref())),
-                    Some("resync") => push(&webview, &open_js(doc.as_ref())),
+                    Some("ready") => {
+                        push(&webview, &state_js(&app));
+                        push(&webview, &open_js(&app));
+                        window.set_title(&window_title(&app));
+                    }
+
+                    Some("open") => {
+                        let Some(path) = value.get("path").and_then(|p| p.as_str()) else {
+                            return;
+                        };
+                        let path = PathBuf::from(path);
+                        app.open(path.clone());
+                        spawn_watch(&mut app, changed_proxy.clone(), &path);
+                        push(&webview, &state_js(&app));
+                        push(&webview, &open_js(&app));
+                        window.set_title(&window_title(&app));
+                    }
+
+                    Some("activate") => {
+                        if let Some(id) = value.get("id").and_then(|v| v.as_u64()) {
+                            app.activate(id);
+                            push(&webview, &state_js(&app));
+                            push(&webview, &open_js(&app));
+                            window.set_title(&window_title(&app));
+                        }
+                    }
+
+                    Some("close") => {
+                        if let Some(id) = value.get("id").and_then(|v| v.as_u64()) {
+                            app.close(id);
+                            push(&webview, &state_js(&app));
+                            if !app.tabs.is_empty() {
+                                push(&webview, &open_js(&app));
+                            }
+                            window.set_title(&window_title(&app));
+                        }
+                    }
+
+                    Some("next") | Some("prev") => {
+                        let forward = value.get("cmd").and_then(|c| c.as_str()) == Some("next");
+                        app.cycle(forward);
+                        push(&webview, &state_js(&app));
+                        push(&webview, &open_js(&app));
+                        window.set_title(&window_title(&app));
+                    }
+
                     Some("reload") => {
-                        if let Some(d) = doc.as_mut() {
-                            if let Ok(Some(patch)) = d.reload_from_disk() {
-                                push(&webview, &format!("window.mdv.patch({})", js_of(&patch)));
+                        if let Some(d) = app.tabs.get_mut(app.active).map(|t| &mut t.doc) {
+                            if let Ok(Some(p)) = d.reload_from_disk() {
+                                debug_patch(&p);
+                                push(&webview, &patch_js(&p));
                             }
                         }
                     }
+
+                    Some("resync") => {
+                        push(&webview, &open_js(&app));
+                    }
+
+                    Some("quick") => {
+                        let q = value
+                            .get("query")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or_default();
+                        let hits = inbox::match_paths(&app.catalog, q, 40);
+                        let items: Vec<serde_json::Value> = hits
+                            .iter()
+                            .map(|p| {
+                                serde_json::json!({
+                                    "path": display_path(p),
+                                    "name": p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default(),
+                                    "dir": display_path(p.parent().unwrap_or(&app.root)),
+                                })
+                            })
+                            .collect();
+                        push(
+                            &webview,
+                            &format!("window.mdv.quick({})", js_of(&items)),
+                        );
+                    }
+
                     Some("copy") => {
-                        // 剪贴板放在 Rust 侧：with_html 载入的页面是 about:blank 源，
-                        // navigator.clipboard 不一定可用。
                         let text = value
                             .get("text")
                             .and_then(|t| t.as_str())
@@ -135,11 +332,9 @@ fn main() -> Result<()> {
                             Some(Ok(())) => "已复制引用，粘回给 agent 即可",
                             _ => "复制失败（剪贴板不可用）",
                         };
-                        push(
-                            &webview,
-                            &format!("window.mdv.toast({})", js_string(msg)),
-                        );
+                        push(&webview, &format!("window.mdv.toast({})", js_string(msg)));
                     }
+
                     Some("quote") => {
                         // 行号由 Rust 用当前文档状态权威地查，
                         // 前端只报「第几块」——这样行号永远不会过期。
@@ -147,9 +342,12 @@ fn main() -> Result<()> {
                             .get("index")
                             .and_then(|v| v.as_u64())
                             .map(|v| v as usize);
-                        let sel = value.get("text").and_then(|t| t.as_str()).unwrap_or_default();
+                        let sel = value
+                            .get("text")
+                            .and_then(|t| t.as_str())
+                            .unwrap_or_default();
 
-                        let payload = match (doc.as_ref(), idx) {
+                        let payload = match (app.active_doc(), idx) {
                             (Some(d), Some(i)) if i < d.blocks.len() => {
                                 let b = &d.blocks[i];
                                 mdv_core::quote::build(
@@ -166,11 +364,9 @@ fn main() -> Result<()> {
                             Some(Ok(())) => "已复制引用，粘回给 agent 即可",
                             _ => "复制失败（剪贴板不可用）",
                         };
-                        push(
-                            &webview,
-                            &format!("window.mdv.toast({})", js_string(msg)),
-                        );
+                        push(&webview, &format!("window.mdv.toast({})", js_string(msg)));
                     }
+
                     Some(other) => eprintln!("未知 IPC 命令: {other}"),
                     None => {}
                 }
@@ -181,41 +377,90 @@ fn main() -> Result<()> {
     });
 }
 
+/* ---------------- 前端消息 ---------------- */
+
 fn push(webview: &wry::WebView, js: &str) {
     if let Err(e) = webview.evaluate_script(js) {
         eprintln!("evaluate_script 失败: {e}");
     }
 }
 
-/// `MDV_DEBUG=1` 时把每次增量更新打到 stderr，用来诊断「画面为什么没动」。
-fn debug_on() -> bool {
-    std::env::var_os("MDV_DEBUG").is_some()
+/// 标签栏状态。
+fn state_js(app: &App) -> String {
+    let tabs: Vec<serde_json::Value> = app
+        .tabs
+        .iter()
+        .map(|t| {
+            serde_json::json!({
+                "id": t.id,
+                "title": t.doc.title,
+                "path": display_path(&t.doc.path),
+                "rev": t.doc.rev,
+                "streaming": t.doc.tail_draft,
+            })
+        })
+        .collect();
+
+    format!(
+        "window.mdv.tabs({}, {})",
+        js_of(&tabs),
+        app.active_id().unwrap_or(0)
+    )
 }
 
-fn open_js(doc: Option<&Doc>) -> String {
-    let Some(d) = doc else {
+/// 当前标签的整篇内容。
+fn open_js(app: &App) -> String {
+    let Some(t) = app.tabs.get(app.active) else {
         return String::from("window.mdv.empty()");
     };
+    let d = &t.doc;
+
     let payload = serde_json::json!({
+        "tabId": t.id,
         "path": display_path(&d.path),
+        "relPath": rel_to(&app.root, &d.path),
         "title": &d.title,
         "rev": d.rev,
         "blocks": d.blocks_html(),
         "tailDraft": d.tail_draft,
+        "outline": &d.outline,
     });
     format!("window.mdv.open({})", js_of(&payload))
 }
 
-fn title_of(doc: Option<&Doc>) -> String {
-    match doc {
+fn patch_js(p: &Patch) -> String {
+    format!("window.mdv.patch({})", js_of(p))
+}
+
+fn debug_patch(p: &Patch) {
+    if std::env::var_os("MDV_DEBUG").is_some() {
+        eprintln!(
+            "patch rev={} total={} ops={}",
+            p.rev,
+            p.total,
+            p.ops.len()
+        );
+    }
+}
+
+fn window_title(app: &App) -> String {
+    match app.active_doc() {
         Some(d) => format!("{} — mdv", d.title),
         None => String::from("mdv"),
     }
 }
 
+/* ---------------- 工具 ---------------- */
+
 /// Windows 路径统一成正斜杠，这样 `@path:行号` 粘给 agent 时更通用。
 fn display_path(p: &Path) -> String {
     p.display().to_string().replace('\\', "/")
+}
+
+fn rel_to(root: &Path, p: &Path) -> String {
+    p.strip_prefix(root)
+        .map(display_path)
+        .unwrap_or_else(|_| display_path(p))
 }
 
 fn js_of<T: serde::Serialize>(v: &T) -> String {
@@ -230,10 +475,48 @@ fn js_string<S: AsRef<str>>(s: S) -> String {
     js_of(&s.as_ref())
 }
 
+/* ---------------- 监听 ---------------- */
+
+fn spawn_watch(
+    app: &mut App,
+    proxy: tao::event_loop::EventLoopProxy<UserEvent>,
+    path: &Path,
+) {
+    let key = path.to_path_buf();
+    if !app.watched.insert(key.clone()) {
+        return;
+    }
+    let p = key.clone();
+    if let Err(e) = mdv_core::watch::spawn_debounced(&key, move || {
+        let _ = proxy.send_event(UserEvent::Changed(p.clone()));
+    }) {
+        eprintln!("监听失败 {}（仍可阅读，只是不会自动刷新）: {e}", key.display());
+        app.watched.remove(&key);
+    }
+}
+
 /* ---------------- 目标文件解析 ---------------- */
 
-fn resolve_target() -> Option<PathBuf> {
-    match std::env::args().nth(1) {
+/// 扫描根目录：命令行给的是文件就取它的父目录，是目录就用它本身，否则当前目录。
+fn scan_root(args: &[String]) -> PathBuf {
+    match args.first() {
+        Some(arg) => {
+            let p = PathBuf::from(arg);
+            if p.is_dir() {
+                p
+            } else {
+                p.parent()
+                    .filter(|d| !d.as_os_str().is_empty())
+                    .map(Path::to_path_buf)
+                    .unwrap_or_else(|| PathBuf::from("."))
+            }
+        }
+        None => PathBuf::from("."),
+    }
+}
+
+fn resolve_target(args: &[String]) -> Option<PathBuf> {
+    match args.first() {
         Some(arg) => {
             let p = PathBuf::from(arg);
             if p.is_file() {
@@ -256,14 +539,7 @@ fn newest_markdown(dir: &Path) -> Option<PathBuf> {
 
     for entry in entries.flatten() {
         let path = entry.path();
-        if !path.is_file() {
-            continue;
-        }
-        let is_md = matches!(
-            path.extension().and_then(|e| e.to_str()),
-            Some(e) if e.eq_ignore_ascii_case("md") || e.eq_ignore_ascii_case("markdown")
-        );
-        if !is_md {
+        if !path.is_file() || !inbox::is_markdown(&path) {
             continue;
         }
         let mtime = entry
@@ -284,12 +560,19 @@ mod tests {
 
     #[test]
     fn display_path_uses_forward_slashes() {
-        let p = Path::new(r"C:\r\audit.md");
-        assert_eq!(display_path(p), "C:/r/audit.md");
+        assert_eq!(display_path(Path::new(r"C:\r\audit.md")), "C:/r/audit.md");
     }
 
     #[test]
     fn js_string_escapes_quotes() {
         assert_eq!(js_string("a\"b"), r#""a\"b""#);
+    }
+
+    #[test]
+    fn rel_path_strips_root() {
+        let root = Path::new(r"C:\w\reports");
+        assert_eq!(rel_to(root, Path::new(r"C:\w\reports\a.md")), "a.md");
+        // 不在根目录下时保留绝对路径
+        assert_eq!(rel_to(root, Path::new(r"D:\x.md")), "D:/x.md");
     }
 }
