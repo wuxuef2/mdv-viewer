@@ -630,6 +630,60 @@ body.diff-mode .prose { max-width: none; }
 
 body.diff-mode .side-head[data-i18n="side.inbox"], body.diff-mode #inbox { display: none; }
 
+/* ---------- find bar ---------- */
+#find {
+  position: fixed;
+  top: calc(var(--tab-h) + 10px);
+  right: 18px;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  background: var(--bg-bar);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, .3);
+}
+#find[hidden] { display: none; }
+#find-input {
+  width: 230px;
+  font: inherit;
+  font-size: 13px;
+  color: var(--fg);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 4px 8px;
+  outline: none;
+}
+#find-input:focus { border-color: var(--accent); }
+#find-count {
+  font-size: 12px;
+  color: var(--fg-dim);
+  min-width: 3.6em;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+#find-count.miss { color: var(--diff-del-fg); }
+#find button {
+  font: inherit;
+  font-size: 13px;
+  line-height: 1;
+  color: var(--fg-dim);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  padding: 4px 7px;
+  cursor: pointer;
+}
+#find button:hover { background: var(--bg-hover); color: var(--fg-strong); }
+
+/* Custom Highlight API: the marks are painted by the browser and never written
+   into the DOM, so an incremental patch cannot destroy them mid-stream. */
+::highlight(mdv-find) { background-color: var(--mark); color: var(--fg-strong); }
+::highlight(mdv-find-current) { background-color: var(--accent); color: #16181d; }
+
 /* ---------- plain text (logs, .txt) ---------- */
 /* A log line must stay a line: monospace, no reflow, one row per line. */
 body.plain-mode .prose { max-width: none; }

@@ -35,6 +35,7 @@ A Markdown report viewer in Rust, built for the "code is no longer hand-written,
 ### Interface
 
 - Light / dark / auto theme toggle in the toolbar, remembered across restarts and applied before first paint. `auto` follows the system theme live; the native title bar follows the choice.
+- Find in document with `Ctrl+F` (or `/`): match counter, `Enter` / `Shift+Enter` to step, matches painted through the CSS Custom Highlight API so incremental updates cannot destroy them.
 
 
 - UI language setting (`auto` / `中文` / `EN`) in the toolbar, persisted across restarts. `auto` follows the system locale; an explicit choice wins; `MDV_LANG` overrides detection.

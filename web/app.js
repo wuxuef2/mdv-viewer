@@ -972,6 +972,162 @@
     post({ cmd: "quote", index, text, line });
   }
 
+  /* ==================== find ==================== */
+
+  // Ranges are handed to the CSS Custom Highlight API instead of being wrapped in
+  // <mark>: the document is rewritten by every incremental patch, and any markup
+  // injected here would be destroyed by the next one.
+  let findOpen = false;
+  let findRanges = [];
+  let findIndex = -1;
+  let findTimer = 0;
+  const FIND_LIMIT = 4000;   // stops a pathological query from freezing the UI
+
+  const findBarEl = document.getElementById("find");
+  const findInputEl = document.getElementById("find-input");
+  const findCountEl = document.getElementById("find-count");
+
+  function highlightsSupported() {
+    return typeof CSS !== "undefined" && !!CSS.highlights && typeof Highlight !== "undefined";
+  }
+
+  function refreshFindCount() {
+    if (!findCountEl) return;
+    if (!findRanges.length) {
+      findCountEl.textContent = findInputEl.value ? (window.MDV_T ? T("find.none") : "") : "";
+      findCountEl.classList.toggle("miss", !!findInputEl.value);
+      return;
+    }
+    findCountEl.classList.remove("miss");
+    findCountEl.textContent = (findIndex + 1) + " / " + findRanges.length;
+  }
+
+  function paintFind() {
+    if (!highlightsSupported()) return;
+    const all = new Highlight();
+    findRanges.forEach((r) => { try { all.add(r); } catch (e) { /* detached node */ } });
+    CSS.highlights.set("mdv-find", all);
+
+    if (findIndex >= 0 && findRanges[findIndex]) {
+      const cur = new Highlight();
+      try { cur.add(findRanges[findIndex]); } catch (e) { /* detached node */ }
+      CSS.highlights.set("mdv-find-current", cur);
+    } else {
+      CSS.highlights.delete("mdv-find-current");
+    }
+  }
+
+  function clearFind() {
+    findRanges = [];
+    findIndex = -1;
+    if (highlightsSupported()) {
+      CSS.highlights.delete("mdv-find");
+      CSS.highlights.delete("mdv-find-current");
+    }
+  }
+
+  function runFind(keepIndex) {
+    const needle = (findInputEl.value || "").toLowerCase();
+    const previous = findIndex;
+    clearFind();
+    if (!needle) { refreshFindCount(); return; }
+
+    search: for (const blk of els) {
+      const walker = document.createTreeWalker(blk, NodeFilter.SHOW_TEXT);
+      let node;
+      while ((node = walker.nextNode())) {
+        const hay = node.nodeValue.toLowerCase();
+        let from = 0;
+        for (;;) {
+          const at = hay.indexOf(needle, from);
+          if (at < 0) break;
+          const range = document.createRange();
+          range.setStart(node, at);
+          range.setEnd(node, at + needle.length);
+          findRanges.push(range);
+          if (findRanges.length >= FIND_LIMIT) break search;
+          from = at + needle.length;
+        }
+      }
+    }
+
+    if (findRanges.length) {
+      findIndex = keepIndex && previous >= 0 ? Math.min(previous, findRanges.length - 1) : 0;
+    }
+    paintFind();
+    refreshFindCount();
+    if (findIndex >= 0) scrollToFind(false);
+  }
+
+  // Center the current match only when it is actually off screen, so stepping
+  // through nearby hits does not make the page jump on every keystroke.
+  function scrollToFind(force) {
+    const range = findRanges[findIndex];
+    if (!range) return;
+    const rect = range.getBoundingClientRect();
+    if (!rect || (rect.width === 0 && rect.height === 0)) return;
+    const box = scroller.getBoundingClientRect();
+    const off = rect.top < box.top + 40 || rect.bottom > box.bottom - 40;
+    if (!off && !force) return;
+    setStick(false);
+    scroller.scrollTop += rect.top - box.top - box.height / 3;
+  }
+
+  function stepFind(delta) {
+    if (!findRanges.length) return;
+    findIndex = (findIndex + delta + findRanges.length) % findRanges.length;
+    paintFind();
+    refreshFindCount();
+    scrollToFind(true);
+  }
+
+  function openFind() {
+    if (!findBarEl) return;
+    findBarEl.hidden = false;
+    findOpen = true;
+    findInputEl.focus();
+    findInputEl.select();
+    if (findInputEl.value) runFind(true);
+  }
+
+  function closeFind() {
+    if (!findBarEl) return;
+    findBarEl.hidden = true;
+    findOpen = false;
+    clearFind();
+    findInputEl.blur();
+    scroller.focus();
+  }
+
+  if (findBarEl) {
+    findInputEl.addEventListener("input", () => {
+      clearTimeout(findTimer);
+      findTimer = setTimeout(() => runFind(false), 120);
+    });
+    findInputEl.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        stepFind(e.shiftKey ? -1 : 1);
+      } else if (e.key === "Escape") {
+        e.preventDefault();
+        closeFind();
+      }
+    });
+    document.getElementById("find-prev").addEventListener("click", () => stepFind(-1));
+    document.getElementById("find-next").addEventListener("click", () => stepFind(1));
+    document.getElementById("find-close").addEventListener("click", closeFind);
+  }
+
+  // Incremental updates replace text nodes, which invalidates every range. Re-run
+  // rather than leaving stale marks pointing at detached nodes.
+  if (window.mdv && window.mdv.patch) {
+    const patchBeforeFind = window.mdv.patch;
+    window.mdv.patch = function (msg) {
+      patchBeforeFind(msg);
+      if (findOpen) runFind(true);
+    };
+  }
+
   /* ==================== keyboard ==================== */
 
   const LINE = 62;
@@ -981,6 +1137,19 @@
     if (tag === "INPUT" || tag === "TEXTAREA") return;
 
     const k = e.key;
+
+    if ((e.ctrlKey || e.metaKey) && (k === "f" || k === "F")) {
+      e.preventDefault();
+      openFind();
+      return;
+    }
+    // vim habit: `/` finds. Safe here, because keys are ignored while an input
+    // has focus, so typing a slash into the find box still types a slash.
+    if (k === "/" && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      e.preventDefault();
+      openFind();
+      return;
+    }
     const ctrl = e.ctrlKey || e.metaKey;
 
     if (ctrl && (k === "p" || k === "P")) { openQuick(); e.preventDefault(); return; }

@@ -47,7 +47,7 @@
       "empty.keys": "键位",
       "empty.keys1": "j / k 逐行　d / u 半屏　g / G 首尾",
       "empty.keys2": "f 切换跟随　y 复制选区引用",
-      "empty.keys3": "Ctrl+P 快速打开　Ctrl+B 大纲　Ctrl+W 关标签　Ctrl+Tab 切换",
+      "empty.keys3": "Ctrl+P 快速打开　Ctrl+F 查找　Ctrl+B 大纲　Ctrl+W 关标签　Ctrl+Tab 切换",
 
       "lang.auto": "自动",
       "lang.zh": "中文",
@@ -63,7 +63,12 @@
       "diff.renamedFrom": "来自",
       "diff.oldSide": "（已删除行）",
       "diff.hint": "点行号可复制引用",
-      "plain.truncated": "已省略前面的"
+      "plain.truncated": "已省略前面的",
+      "find.placeholder": "在文档中查找…",
+      "find.none": "无匹配",
+      "find.prev": "上一个 (Shift+Enter)",
+      "find.next": "下一个 (Enter)",
+      "find.close": "关闭 (Esc)"
     },
 
     en: {
@@ -104,7 +109,7 @@
       "empty.keys": "Keys",
       "empty.keys1": "j / k line　d / u half page　g / G top and bottom",
       "empty.keys2": "f toggle follow　y copy selection as a quote",
-      "empty.keys3": "Ctrl+P quick open　Ctrl+B outline　Ctrl+W close tab　Ctrl+Tab cycle",
+      "empty.keys3": "Ctrl+P quick open　Ctrl+F find　Ctrl+B outline　Ctrl+W close tab　Ctrl+Tab cycle",
 
       "lang.auto": "Auto",
       "lang.zh": "中文",
@@ -120,7 +125,12 @@
       "diff.renamedFrom": "from",
       "diff.oldSide": " (removed line)",
       "diff.hint": "click a line number to copy a reference",
-      "plain.truncated": "earlier content skipped - showing the last"
+      "plain.truncated": "earlier content skipped - showing the last",
+      "find.placeholder": "Find in document…",
+      "find.none": "no match",
+      "find.prev": "Previous (Shift+Enter)",
+      "find.next": "Next (Enter)",
+      "find.close": "Close (Esc)"
     }
   };
 

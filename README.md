@@ -68,6 +68,14 @@ mdv                                # open the newest .md in the current director
 
 **Single instance:** while mdv is running, `mdv other.md` does not open a new window. It adds the file to the existing window, switches to it and exits (61ms). That is exactly what an agent should call when it finishes a report.
 
+### Find
+
+`Ctrl+F` (or `/`) opens a find bar. `Enter` / `Shift+Enter` step through the matches, `Esc` closes it.
+
+Matches are painted with the CSS Custom Highlight API rather than by injecting markup: every incremental update rewrites text nodes, so wrapped `<mark>` elements would be destroyed by the next patch. The ranges are re-computed after each update instead.
+
+It searches the whole rendered document, not just the visible part -- in a log that means every loaded line. The scan stops at 4000 hits so a one-character query cannot freeze the window.
+
 ### Theme
 
 ![Dark theme](docs/screenshot-dark.png)
