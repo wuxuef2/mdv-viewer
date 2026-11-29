@@ -1,45 +1,47 @@
-# 更新日志
+# Changelog
 
-## v0.1.0 — 首个版本
+<p><b>English</b> · <a href="CHANGELOG.zh-CN.md">简体中文</a></p>
 
-一个用 Rust 写的 Markdown 报告阅读器，为「代码不再是手写的，但报告要自己读」这个工作方式做的。
+## v0.1.0 — first release
 
-### 核心
+A Markdown report viewer in Rust, built for the "code is no longer hand-written, but the reports still have to be read" workflow.
 
-- **块级增量渲染**：文件在变化时只替换变化的块，不看整篇重排
-- **滚动锚定**：变更前后把视口顶部的块钉回原位，边写边读不闪不跳
-- **跟随模式**：距底 120px 内自动跟随（`tail -f` 语义）；你一往上滚就停，只提示「↓ N 条更新」
-- **列表项级二级 diff**：agent 往列表追加一条时只插入一个 `<li>`，不重渲染整个列表
+### Rendering
 
-### 阅读
+- **Block-level incremental updates**: a changed file only replaces the blocks that changed, never the whole article.
+- **Scroll anchoring**: the block at the top of the viewport is pinned back after every update, so reading while the file grows does not jump.
+- **Follow mode**: within 120px of the bottom it follows (`tail -f` semantics); scroll up and it stops, showing only a "↓ N updates" pill.
+- **List-item second-level diff**: appending a bullet inserts one `<li>` instead of re-rendering the whole list.
 
-- 多标签页，各自记住阅读位置；`Ctrl+W` 关、`Ctrl+Tab` 切、`Ctrl+P` 快速打开
-- 左侧**收件箱**：按修改时间倒序列出目录里的报告，未读打点，点击即开
-- 左侧**大纲**：随滚动高亮当前章节，点击跳转
-- mermaid 流程图 / 时序图直接渲染，语法错误时降级成源码
-- GFM 全量（表格、任务列表、脚注、自动链接）+ 中文排版（不做 `justify`、标点不出现在行首）
+### Reading
 
-### 工作流
+- Tabs, each remembering its own reading position; `Ctrl+W` close, `Ctrl+Tab` cycle, `Ctrl+P` quick open.
+- **Inbox** sidebar: reports ordered by modification time, unread dots, click to open.
+- **Outline** sidebar: highlights the current section while scrolling, click to jump.
+- mermaid flowcharts and sequence diagrams rendered inline, degrading to source on syntax errors.
+- Full GFM (tables, task lists, footnotes, autolinks) plus Chinese typography (no `justify`, no punctuation at line starts).
 
-- **单实例转发**：`mdv report.md` 把报告塞进已开的窗口（实测 61ms），不弹新窗
-- **引用回注**：选中一段按 `y` → `@路径:行号` + 引用块进剪贴板，粘回给 agent
-- `MDV_DEBUG=1` 可看到每次增量更新的 op 类型
+### Workflow
 
-### 实测
+- **Single-instance forwarding**: `mdv report.md` pushes the file into the open window (61ms measured) instead of opening another.
+- **Quote back-reference**: select text, press `y`, get `@path:lines` plus a quote block on the clipboard, ready to paste back to the agent.
+- `MDV_DEBUG=1` logs the op kind of every incremental update.
 
-| 指标 | 数值 |
+### Measured
+
+| Metric | Value |
 |---|---|
-| 冷启动 | 306 ms |
-| 二进制（release，含 mermaid） | 3.2 MB |
-| 二次启动转发 | 61 ms，进程数始终为 1 |
-| 常驻私有内存 | 233 MB（主体 37 + WebView2 196） |
-| 单元测试 | 53 个 |
+| Cold start | 306 ms |
+| Binary (release, mermaid included) | 3.2 MB |
+| Second launch forwarding | 61 ms, process count stays at 1 |
+| Resident private memory | 233 MB (37 + 196 in WebView2) |
+| Unit tests | 53 |
 
-### 已知限制
+### Known limitations
 
-- 公式未接入 KaTeX，`$x$` 显示为未渲染的等宽文本
-- 全局热键、历史版本 diff 尚未实现
+- No KaTeX yet: `$x$` shows as unrendered monospaced text.
+- No global hotkey and no revision history / diff view yet.
 
-### 技术栈
+### Stack
 
-Rust + wry/tao（系统 WebView2），纯 cargo 构建 —— 没有 npm、没有 node_modules、没有前端打包步骤。
+Rust with `wry`/`tao` on the system WebView2, built by cargo alone — no npm, no node_modules, no frontend bundler.

@@ -1,0 +1,132 @@
+<p align="center">
+  <img src="assets/icon-256.png" width="112" alt="mdv">
+</p>
+
+<h1 align="center">mdv</h1>
+
+<p align="center">面向 agent 工作流的 Markdown 报告阅读器</p>
+
+<p align="center"><a href="README.md">English</a> · <b>简体中文</b></p>
+
+一个用 Rust 写的 Markdown 报告阅读器，专为「代码不再是手写的，但报告要自己读」这个新工作方式做的。
+
+不再开 VS Code，但每天要读几十份 agent 产出的 Markdown —— mdv 就是那台阅读终端。
+
+![多标签 + 大纲导航](docs/screenshot-tabs.png)
+
+## 它解决什么
+
+| 你的痛点 | mdv 的做法 |
+|---|---|
+| 为读 2000 字启动一个 1GB 的编辑器 | 独立小窗口，冷启动 300ms 级 |
+| agent 正在写，页面要么不刷新要么乱跳 | **块级 + 列表项级增量渲染 + 滚动锚定**，边写边读不闪不跳 |
+| 读到一半被自动刷新拽走 | 距底才跟随；你一往上滚就停，只提示「↓ N 条更新」 |
+| 一份报告几千行找不到位置 | 左侧**大纲**随滚动高亮，点击跳转 |
+| 一天十几份报告，不知道哪些没看 | 左侧**收件箱**按时间倒序列出，未读打橙点 |
+| 几份报告来回对照 | **多标签**，各自记住阅读位置 |
+| 报告里有流程图、时序图 | **mermaid 直接渲染**，语法错误时降级成源码 |
+| agent 说"报告写好了" | `mdv report.md` **直接塞进已开的窗口**（61ms，不弹新窗） |
+| 读完要回话，却要手打上下文 | 选中按 `y` → `@路径:行号` + 引用块进剪贴板 |
+
+## 实测（2026-02，Windows 11 / Rust 1.100 / WebView2 158）
+
+| 指标 | 数值 |
+|---|---|
+| 冷启动（进程启动 → 窗口出现） | **306 ms** |
+| 二进制体积（release，LTO + strip，含 mermaid） | **3.2 MB** |
+| 二次启动转发（`mdv x.md` 交给常驻窗口） | **61 ms**，进程数始终为 1 |
+| 常驻私有内存 | **233 MB**（mdv 主体 37 + WebView2 子进程 196） |
+| 前端构建链 | 无（没有 npm / node_modules / bundler） |
+
+**关于「轻」，把话说准**：比 VS Code 轻的是启动（秒 → 毫秒）、磁盘（400MB → 3MB）、心智负担（IDE → 一台阅读器）。
+
+内存只轻 2–4 倍，不是数量级 —— 因为渲染交给了 Chromium（换来 mermaid、中文排版、文本选择都白送）。如果哪天内存是第一优先级，唯一有效的办法是换纯原生绘制（egui，30–70MB），代价是这些渲染能力全部重做。详见 `DESIGN.md` §4.3 与 §11.10。
+
+mermaid 的 bundle 有 5.49MB，直接内联会让二进制翻几倍。这里是 **gzip 内嵌（1.59MB）+ 首次出现图表时才解压注入**，所以启动不受影响。
+
+## 构建与运行
+
+```powershell
+cargo build --release
+.\target\release\mdv.exe 报告.md
+```
+
+需要 Rust stable + MSVC 工具链；运行依赖系统自带的 WebView2（Win10/11 默认已有）。
+
+编译 exe 图标会调用 Windows SDK 的 `rc.exe`（装了 Visual Studio 就有）；找不到会打一条 warning 并跳过，不影响构建。
+
+**没有 npm，没有 node_modules，没有前端构建步骤。** 前端是三个静态文件（`web/index.html`、`web/app.js`、`web/style.css`），由 `include_str!` 内联进二进制。
+
+### 用法
+
+```powershell
+mdv report.md                      # 打开一份
+mdv a.md b.md c.md                 # 开三个标签
+mdv reports\                       # 打开这个目录里最新的那份
+mdv                                # 打开当前目录里最新的 .md
+```
+
+**单实例**：已经在运行时，再执行 `mdv other.md` 不会开新窗口，而是把文件加进现有窗口并切过去，然后自己退出（61ms）。这正是 agent 收尾时该调用的方式。
+
+### 键位
+
+| 键 | 作用 |
+|---|---|
+| `j` / `k` | 逐行滚动 |
+| `d` / `u` | 半屏 |
+| `Space` / `Shift+Space` | 整屏 |
+| `g` / `G` | 到顶 / 到底并恢复跟随 |
+| `f` | 切换「跟随」 |
+| `y` | 复制选区的引用（`@路径:行号` + 引用块） |
+| `Ctrl+P` | 快速打开（文件名/路径筛选） |
+| `Ctrl+B` | 收起/展开大纲 |
+| `Ctrl+W` | 关闭当前标签 |
+| `Ctrl+Tab` / `Ctrl+Shift+Tab` | 切换标签 |
+| `Ctrl+R` | 强制重载 |
+
+## 结构
+
+```
+crates/core/     纯逻辑，无 UI 依赖，46 个单元测试
+  block.rs       Markdown → 顶层块（每块独立 HTML + 行号 + 大纲 + 列表项拆分）
+  patch.rs       块级 diff + 列表项级二级 diff → 游标式指令
+  doc.rs         文件重读 → 变更检测 → 产出 Patch
+  quote.rs       选区 → @path:行号 引用块
+  watch.rs       notify + 合并窗口（静默 150ms，封顶 400ms）
+  inbox.rs       目录里的 Markdown 清单（快速打开用）
+
+crates/app/      wry + tao 窗口壳、IPC、标签页管理、单实例转发
+  single.rs      已运行时把文件交接给常驻实例，自己退出
+  build.rs       调 rc.exe 把 assets/icon.ico 编进 exe 资源
+web/             零框架前端：贴 DOM、保持滚动位置、mermaid、键位
+  vendor/        mermaid 的 gzip 产物（构建期内联）
+assets/          应用图标（make_icon.py 生成，分级画法：小尺寸用简化版）
+```
+
+数据流：
+
+```
+文件变化 → notify(防抖) → 重解析 → 块哈希 diff → 指令序列
+        → WebView2 只替换变化的块（列表只替换变化的 <li>）
+        → 把视口顶部的块钉回原位
+```
+
+## 诊断
+
+```powershell
+$env:MDV_DEBUG = "1"      # 每次增量更新打印 rev / total / op 类型（INNER = 块内更新）
+$env:MDV_PORT_FILE = "C:\tmp\mdv-port.txt"   # 覆盖单实例端口文件位置
+```
+
+## 已知限制
+
+- **公式未接入 KaTeX**：`$x$` 目前显示为未渲染的等宽文本（分隔符用 CSS 还原），不会渲染成排版公式。
+- **全局热键**（`Ctrl+Alt+R` 唤出）尚未实现，目前靠任务栏 / 单实例转发唤出。
+- 历史版本 diff 尚未实现。
+
+## 验收
+
+```powershell
+cargo test                                                  # 53 个单元测试（core 46 + app 7）
+powershell -ExecutionPolicy Bypass -File scripts\live-test.ps1   # 真实流式渲染验收
+```
