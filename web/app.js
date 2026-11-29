@@ -71,6 +71,30 @@
     post({ cmd: "copy", text: "@" + file + ":" + line + removed });
   });
 
+  // A link inside a report must never navigate the app away. An external URL goes
+  // to the OS browser, a relative link to another readable file opens as a tab,
+  // and an in-page anchor (footnotes) scrolls. Without this, clicking a GitHub
+  // link replaced the whole window with a web page.
+  document.addEventListener("click", (e) => {
+    const a = e.target.closest ? e.target.closest("a[href]") : null;
+    if (!a) return;
+    const href = a.getAttribute("href") || "";
+    if (!href) return;
+    e.preventDefault();
+
+    if (href.startsWith("#")) {
+      const id = decodeURIComponent(href.slice(1));
+      const el = document.getElementById(id);
+      if (el) el.scrollIntoView({ block: "center" });
+      return;
+    }
+    if (/^(https?|mailto):/i.test(href)) {
+      post({ cmd: "open-external", url: href });
+      return;
+    }
+    post({ cmd: "open-link", href });
+  });
+
   /* ==================== block construction ==================== */
 
   // Rust sends content only and the frontend adds the shell, so positional metadata

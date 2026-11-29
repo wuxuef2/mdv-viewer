@@ -636,6 +636,59 @@ fn main() -> Result<()> {
                         }));
                     }
 
+                    Some("open-external") => {
+                        let Some(url) = value.get("url").and_then(|v| v.as_str()) else {
+                            return;
+                        };
+                        // Only hand the shell schemes that cannot execute anything
+                        // local. A file: or custom scheme here would be a hole.
+                        if !["http://", "https://", "mailto:"]
+                            .iter()
+                            .any(|p| url.starts_with(p))
+                        {
+                            eprintln!("refusing to open unsupported url: {url}");
+                            return;
+                        }
+                        #[cfg(target_os = "windows")]
+                        {
+                            let _ = std::process::Command::new("cmd")
+                                .args(["/C", "start", ""])
+                                .arg(url)
+                                .spawn();
+                        }
+                    }
+
+                    Some("open-link") => {
+                        let Some(href) = value.get("href").and_then(|v| v.as_str()) else {
+                            return;
+                        };
+                        // Relative to the document that contains the link, which is
+                        // how a report links to its sibling files.
+                        let Some(base) = app
+                            .active_tab()
+                            .and_then(|t| t.path().parent().map(|p| p.to_path_buf()))
+                        else {
+                            return;
+                        };
+                        let target = base.join(href);
+                        if !target.is_file() {
+                            eprintln!("linked file not found: {}", target.display());
+                            return;
+                        }
+                        if !(inbox::is_markdown(&target) || mdv_core::plain::is_plain_path(&target)) {
+                            eprintln!("cannot display linked file: {}", target.display());
+                            return;
+                        }
+                        app.open(target.clone());
+                        spawn_watch(&mut app, changed_proxy.clone(), &target);
+                        app.mark_seen(&target);
+                        app.refresh_inbox();
+                        push(&webview, &inbox_js(&app));
+                        push(&webview, &state_js(&app));
+                        push(&webview, &open_js(&app));
+                        window.set_title(&window_title(&app));
+                    }
+
                     Some("copy") => {
                         let text = value
                             .get("text")
