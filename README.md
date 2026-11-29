@@ -16,7 +16,7 @@ You no longer write code by hand, but you still have to read everything your age
 
 | The pain | What mdv does |
 |---|---|
-| Starting a 1GB editor to read 2000 words | A small standalone window, 306ms cold start |
+| Starting a 1GB editor to read 2000 words | A small standalone window, 217ms cold start |
 | The agent is writing; the page either freezes or jumps around | **Block-level and list-item-level incremental rendering + scroll anchoring**, so reading survives a live file |
 | Getting yanked away mid-read | Follows the tail only when you are near it; scroll up and it stops, showing just a "↓ N updates" pill |
 | A 3000-line report with no map | **Outline** sidebar, highlights the current section, click to jump |
@@ -33,8 +33,9 @@ Windows 11, Rust 1.100, WebView2 158:
 
 | Metric | Value |
 |---|---|
-| Cold start (process start → window visible) | **306 ms** |
-| Binary (release, LTO + strip, mermaid included) | **3.2 MB** |
+| Cold start (process start → window handle, median of 5) | **217 ms** |
+| Binary (release, LTO + strip, mermaid included) | **3.75 MB** |
+| A 10 MB log file rendered | **127 ms** |
 | Second launch forwarding | **61 ms**, process count stays at 1 |
 | Resident private memory | **233 MB** (37 in mdv, 196 in WebView2 children) |
 | Frontend build chain | none (no npm, no node_modules, no bundler) |

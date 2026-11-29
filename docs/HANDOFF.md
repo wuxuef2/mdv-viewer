@@ -2,7 +2,7 @@
 
 > **这不是对外文档。** 它是给"下一轮会话"或未来自己的接力说明，所以中文单语，
 > 不按 README 那套中英成对的规则维护。
-> 最后更新：本轮会话结束时，54 个提交。
+> 最后更新：v0.2.0 发布准备完成时，59 个提交。
 
 ---
 
@@ -11,7 +11,8 @@
 `mdv` 是一个 Rust + WebView2 的**轻量阅读器，用来读 agent 产出的东西**：Markdown 报告、
 代码改动（diff）、日志和纯文本。定位是"vscode 太重"，所以拒绝编辑器和日志平台那类功能。
 
-现在是 **v0.2.0 之前的状态**：功能已经齐了，但**发布版还停在很老的提交上**（见下）。
+现在是 **v0.2.0**：代码和 tag 都已就绪，**只差 GitHub Release 这个对象**（需要 token，
+见 `docs/PUBLISHING.md`）。
 
 ---
 
@@ -19,20 +20,20 @@
 
 ```
 仓库      git@github.com:wuxuef2/mdv-viewer.git   (public, MIT)
-HEAD      9ba2934  feat(web): copy button on code blocks
-提交数    54
-标签      v0.1.0 -> 79a534d          ← 老，落后 main 11 个提交
-测试      98 通过（core 75 + app 23）
-release   v0.1.0 已发布，资产 mdv-v0.1.0-win64.zip (2,484,810 B, sha256 e41208f9…)
+HEAD      `git log -1`：v0.2.0 的 tag 指向的那个提交
+提交数    61
+标签      v0.1.0 -> 79a534d   v0.2.0 -> 本轮发布提交
+测试      109 通过（core 83 + app 26）
+release   v0.2.0 工件本地已生成 dist/mdv-v0.2.0-win64.zip（GitHub Release 待发布）
 工作区    干净
 ```
 
-⚠️ **发布版严重落后**：`v0.1.0` 的二进制里**没有** `--diff`、语法高亮、主题切换、
-日志视图、查找、链接处理、复制按钮。这 7 个功能都只在 `main` 上。
-下一轮第一件有价值的事可能就是**发 v0.2.0**（需要用户给一个 `repo` 权限的 PAT，
-`scripts/publish.ps1 -SkipRepoCreate -SkipPush -Token …`）。
+⚠️ **v0.2.0 的 GitHub Release 还没建**：`git tag v0.2.0` 已推、`dist/` 里的 zip 和
+sha256 已生成、`docs/RELEASE-v0.2.0.md` 已写好。缺的只是"建 Release + 传附件"这两步，
+它们必须走 GitHub API（SSH key 做不到）。两条路：
+`docs/PUBLISHING.md` 的路线 A（网页点两下）或路线 B（`GITHUB_TOKEN` + 脚本）。
 
-规模：core 2620 行 / app 2002 行 / 前端 2261 行 / vendor 1.63 MB，release exe 3.71 MB。
+规模：core 2960 行 / app 2131 行 / 前端 2373 行 / vendor 1.63 MB，release exe 3.75 MB。
 
 ---
 
@@ -62,10 +63,13 @@ release   v0.1.0 已发布，资产 mdv-v0.1.0-win64.zip (2,484,810 B, sha256 e4
 
 | 功能 | 入口 | 说明 |
 |---|---|---|
-| 读报告 | `mdv report.md`、收件箱、快速打开 | 多标签、大纲、流式渲染、跟随模式 |
+| 读报告 | `mdv report.md`、收件箱、快速打开、拖放 | 多标签、大纲、流式渲染、跟随模式 |
 | 读代码改动 | `mdv --diff [--staged] [--path]` | 双行号、词级高亮、未跟踪文件、实时刷新 |
-| 读日志/纯文本 | `mdv app.log`、链接跳转 | 级别着色、错误进大纲、尾部 8MB 截断 |
+| 读日志/纯文本 | `mdv app.log`、快速打开、链接跳转、拖放 | 级别着色、**脚本报错/堆栈/assert 识别**、错误进大纲、尾部 8MB 截断 |
 | 查找 | `Ctrl+F` 或 `/` | 计数、Enter/Shift+Enter 跳转 |
+| 后退/前进 | `Alt+←` / `Alt+→` | 历史是 (标签, 滚动比例)，含大纲/脚注跳转 |
+| 恢复标签 | `Ctrl+Shift+T` | 栈深 20，已开/已删的条目跳过 |
+| 拖放 | 把文件拖到窗口 | 文件夹→里面最新的报告；只收 md/纯文本/文件夹 |
 | 主题 | 工具栏 ☀/☾ | 自动/浅色/深色，烘进页面无闪烁 |
 | 语言 | 工具栏 自动/中文/EN | 两份字典 |
 | 链接 | 报告内点击 | 外链→浏览器、相对→新标签、锚点→滚动 |
@@ -74,20 +78,19 @@ release   v0.1.0 已发布，资产 mdv-v0.1.0-win64.zip (2,484,810 B, sha256 e4
 
 ---
 
-## 未完成清单（按性价比，来自上一轮的缺口分析）
+## 未完成清单（按性价比）
 
 | # | 缺口 | 成本 | 备注 |
 |---|---|---|---|
-| 1 | **分屏** | 1 天 | 报告 + diff 并排。**要先做前置重构**，见下节 |
-| 2 | 快速打开不含日志 | 半小时 | 自己造成的洞：`.log/.txt` 只能靠命令行开 |
-| 3 | 前进/后退 `Alt+←/→` | 半小时 | 从大纲跳走后回不去 |
-| 4 | 拖放文件进窗口 | 1 小时 | 需 `with_drag_drop_handler` |
-| 5 | 打开文件对话框 | 1 小时 | 无命令行时的入口 |
-| 6 | `Ctrl+Shift+T` 恢复关闭的标签 | 半小时 | 误关就没了 |
+| 1 | **分屏** | 1 天+ | 报告 + diff 并排。**要先做前置重构**，见下节。用户明确要求"单独一个大迭代、单独一个版本" |
+| 5 | 打开文件对话框 | 1 小时 | 无命令行时的入口（拖放已经覆盖大半） |
 | 7 | KaTeX 公式 | 半天 | 同 mermaid 路子 vendor 一个 gz |
 | 8 | `@file:line` 引用可点击 | 半天 | 需先支持"读任意源文件" |
 | 9 | 跨文件全文搜索 | 1 天 | 在收件箱里找"哪份报告提到 retry" |
 | 10 | 导出 PDF | 半天 | |
+
+已完成（v0.2.0）：快速打开含日志、`Alt+←/→`、`Ctrl+Shift+T`、拖放、日志里的
+脚本报错/错误堆栈/assert 识别。
 
 **不建议做**：编辑器、diff 编辑/暂存、日志查询语言、聚合、云同步、协作批注。
 
@@ -121,12 +124,26 @@ release   v0.1.0 已发布，资产 mdv-v0.1.0-win64.zip (2,484,810 B, sha256 e4
    按区间把标记重新套回去（`markRanges`/`applyRanges`）。
 6. **日志级别按令牌判定**，不是搜词：行首 64 列内第一个级别词决定级别；行中**大写**的
    错误词可以提升为 Error；小写的不算（否则 `--ignore-shader-error=1` 会被误标红）。
-7. **只读尾部 8MB**：读 400MB 只为看最后一屏是错的取舍。
-8. **配置三级候选路径**：`%LOCALAPPDATA%\mdv\config.json` → exe 同级 → 当前目录。
-   本机沙箱里第一级写不进去（`os error 3`），会落到 exe 同级，这是**预期行为**。
-9. **主题偏好烘进页面**（`web::page()` 里替换 `//{{THEME_PREF}}`），否则启动会闪一下；
-   标题栏由前端回传 `resolved-theme` 给 Rust 调 `window.set_theme`。
-10. **JSON 配置向后兼容**：所有字段 `#[serde(default)]`，旧配置（只有 `lang`）能直接读。
+7. **错误识别的三层顺序（别调换）**：大写错误词 → 行首显式级别词 → `bad_shape()` 的
+   形状判断。中间那层**刻意压过**形状：`WARN` 里引用一句 `permission denied` 仍然是警告，
+   否则真实日志会一片红。形状表（`PREFIXES`/`PHRASES`/`ExitCode`）只放**短语和前缀**，
+   绝不放裸词——日志里全是在*谈论*错误的句子（"0 errors found"）。
+   顺带一个已知的既有行为：行首 64 列内的级别词（哪怕小写）会定级，所以
+   `Errors: 0` 这类统计行仍会显示成错误；`3 passed, 1 failed` 同理。动之前先想清楚。
+8. **堆栈行是"延续"不是新错误**：`plog-trace` 负责标记，`plog-trace-err` 负责"属于上面
+   那条错误"的染色；`after_error` 状态**跨块传递**（traceback 会跨 120 行的块边界）。
+   帧不进大纲，否则一个 traceback 能淹掉整个大纲。
+9. **打开文件的四条路径收敛成一个 `reveal` 闭包**（open / open-link / OpenPaths / reopen）：
+   以后再加入口也走它，别复制那 8 行推送。
+10. **只读尾部 8MB**：读 400MB 只为看最后一屏是错的取舍。
+11. **配置三级候选路径**：`%LOCALAPPDATA%\mdv\config.json` → exe 同级 → 当前目录。
+    本机沙箱里第一级写不进去（`os error 3`），会落到 exe 同级，这是**预期行为**。
+12. **主题偏好烘进页面**（`web::page()` 里替换 `//{{THEME_PREF}}`），否则启动会闪一下；
+    标题栏由前端回传 `resolved-theme` 给 Rust 调 `window.set_theme`。
+13. **JSON 配置向后兼容**：所有字段 `#[serde(default)]`，旧配置（只有 `lang`）能直接读。
+14. **`hidden` 属性管不住 CSS 里的 `display`**：作者样式会压过 UA 的 `[hidden]{display:none}`，
+    `#dropzone` 因此一度常驻在每一帧上。凡是带 `display` 的浮层都要补
+    `#x[hidden]{display:none}`（`#find` 早就这么写了）。
 
 ---
 
@@ -134,7 +151,7 @@ release   v0.1.0 已发布，资产 mdv-v0.1.0-win64.zip (2,484,810 B, sha256 e4
 
 ```powershell
 $env:PATH = "$env:USERPROFILE\.cargo\bin;$env:PATH"   # cargo 不在默认 PATH
-cargo test                        # 期望 98 通过（75 + 23）
+cargo test                        # 期望 109 通过（83 + 26）
 node --check web/app.js
 node --check web/i18n.js
 node --check web/theme.js
@@ -146,7 +163,8 @@ cargo build --release             # 同时验证 rc.exe 图标生成
 | 文件 | 验证点 |
 |---|---|
 | `reports/demo.md` | 表格、Go 代码块语法色、引用块 |
-| `reports/sample.log` | 级别着色、时间戳淡化、栈回溯灰化 |
+| `reports/sample.log` | 级别着色、时间戳淡化、错误下面的栈行染色 |
+| `reports/errors.log` | **脚本报错/堆栈/assert 识别**：python traceback、pytest `E`、rust panic、node、shell、powershell、go panic、`exit status 2` |
 | `reports/link-test.md` | 外链/相对 md/相对 log 三种链接行为 |
 
 **真实日志**（用户机器上，非仓库资产）：
@@ -171,6 +189,14 @@ cargo build --release             # 同时验证 rc.exe 图标生成
   经常失败，直接截屏会抓到别的窗口。`PrintWindow` 也可能返回旧画面，**关键结论要抓两次确认**。
 - **键盘输入**：先 `AttachThreadInput` 抢前台，再 `AppActivate`，再**点一下输入框**
   （WebView 子窗口不会自动获得焦点），最后 `SendKeys`。否则按键会发给别的程序。
+- **中文 Windows 的 IME 会吃掉第一次 Enter**：`SendKeys` 打出英文查询词时可能正处于拼音
+  输入态，第一次 Enter 只是上屏候选（`quickInput` 的 keydown 里 `isComposing` 会主动让路，
+  这是对的）。自动化测试里要**连按两次 Enter**。
+- **PowerShell 里别对"字符串数组"直接索引**：`$pair[0]` 在 `$pair` 是 **string** 时拿到的是
+  单个字符，`$text.Replace('c','a')` 会把整份文档的 c 换成 a（AGENTS.md 就被这样毁过一次，
+  靠 `git checkout --` 救回来）。批量改文档用编辑器，或先 `if ($pair -is [array])` 判断。
+- **本轮还踩过**：`git add -A` 把临时提交信息文件一起加进了提交（本地仓库没有 gitignore 它），
+  所以提交信息文件写到 `%TEMP%`，或者 `git add <具体文件>`。
 
 ---
 
@@ -188,6 +214,8 @@ cargo build --release             # 同时验证 rc.exe 图标生成
 ## 建议的下一轮起点
 
 1. **先 `cargo test` + `git log -3` 核对状态**（上面"现在的状态"那一段）
-2. 然后按性价比做 **缺口 2 → 3 → 6 → 4**（合计约 2.5 小时，都是小口子）
-3. **分屏单独开一个时段**，按"diff 进窗格 → per-pane 状态 → 布局与焦点"三步走
-4. 功能稳定后发 **v0.2.0**（需要一个 `repo` 权限的 PAT）
+2. **把 v0.2.0 的 GitHub Release 补上**（只差建 Release + 传附件，见 `docs/PUBLISHING.md`；
+   需要用户给一个 `repo` 权限的 PAT，或让用户点两下）
+3. 然后做**分屏**——用户已经明确说这是"一个大迭代、单独一个版本"，
+   按"diff 进窗格 → per-pane 状态 → 布局与焦点"三步走（见上面"前置障碍"）
+4. 分屏之后的高性价比小口子：打开文件对话框、KaTeX、`@file:line` 可点击、跨文件搜索、导出 PDF

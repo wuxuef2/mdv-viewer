@@ -2,7 +2,9 @@
 
 <p><b>English</b> · <a href="CHANGELOG.zh-CN.md">简体中文</a></p>
 
-## Unreleased
+## v0.2.0 — logs become readable, and the window learns a few habits
+
+Everything since v0.1.0. The release that makes a *failed run* readable, not just a finished report.
 
 ### Logs
 
@@ -16,6 +18,15 @@
 - **Back and forward**: `Alt+←` / `Alt+→` walk back through the tabs you visited and the passages you jumped to from the outline or a footnote, landing on the spot you left rather than at the top of the file. Closed tabs drop out of the history instead of breaking it.
 - **Reopen a closed tab** with `Ctrl+Shift+T`, up to 20 deep. A closed file whose tab is already open again, or whose file has been deleted, is skipped rather than wasting the keypress; with nothing left to restore you get a toast instead of silence.
 - **Drop a file on the window** to open it. A folder opens the newest report inside it. The whole window lights up as a drop target while a file is over it, and only files the viewer can render are accepted -- an image or an archive is ignored instead of being shown as mojibake.
+
+### Measured
+
+| Metric | Value |
+|---|---|
+| Cold start (process start → window handle, median of 5) | **217 ms** |
+| Binary (release, LTO + strip, mermaid included) | **3.75 MB** |
+| A 10 MB log file rendered | **127 ms** |
+| Unit tests | **109** (83 core + 26 app) |
 
 ## v0.1.0 — first release
 
