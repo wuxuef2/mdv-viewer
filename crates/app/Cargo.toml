@@ -1,0 +1,19 @@
+[package]
+name = "mdv"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "面向 agent 工作流的 Markdown 报告阅读器"
+
+[[bin]]
+name = "mdv"
+path = "src/main.rs"
+
+[dependencies]
+mdv-core = { path = "../core" }
+tao = "0.38"
+wry = "0.58"
+serde = { workspace = true }
+serde_json = { workspace = true }
+anyhow = { workspace = true }
+arboard = "3"
