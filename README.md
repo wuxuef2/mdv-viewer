@@ -78,6 +78,8 @@ Document content is never touched — only the interface chrome switches languag
 
 ## Diff mode
 
+![Diff mode: dual line numbers, word-level marks, hunks in the outline](docs/screenshot-diff.png)
+
 ```powershell
 mdv --diff                  # everything uncommitted, against HEAD
 mdv --diff --staged         # staged only

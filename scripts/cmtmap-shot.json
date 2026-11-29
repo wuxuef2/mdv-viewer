@@ -1,0 +1,8 @@
+{
+  "README.md": {
+    "## Diff mode": "## Diff mode\n\n![Diff mode: dual line numbers, word-level marks, hunks in the outline](docs/screenshot-diff.png)"
+  },
+  "README.zh-CN.md": {
+    "## 读代码改动": "## 读代码改动\n\n![读代码改动：双行号、词级标记、hunk 进大纲](docs/screenshot-diff.png)"
+  }
+}

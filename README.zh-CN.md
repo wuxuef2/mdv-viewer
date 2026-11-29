@@ -78,6 +78,8 @@ mdv                                # 打开当前目录里最新的 .md
 
 ## 读代码改动
 
+![读代码改动：双行号、词级标记、hunk 进大纲](docs/screenshot-diff.png)
+
 ```powershell
 mdv --diff                  # 相对 HEAD 的全部未提交改动
 mdv --diff --staged         # 只看已暂存
