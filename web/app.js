@@ -93,6 +93,37 @@
       const m = /(?:^|\s)language-([\w+#.-]+)/.exec(c.className || "");
       if (m) c.parentElement.dataset.lang = m[1];
     });
+
+    decorateDiff(el);
+  }
+
+  // Diffs get per-line roles instead of one flat slab of monospace: reading a diff
+  // means scanning for additions and removals, and colour answers that far faster
+  // than the leading +/- characters do.
+  function decorateDiff(el) {
+    el.querySelectorAll("pre > code.language-diff, pre > code.language-patch").forEach((code) => {
+      const frag = document.createDocumentFragment();
+      for (const line of code.textContent.split("\n")) {
+        const span = document.createElement("span");
+        span.className = "dl";
+        if (line.startsWith("+++") || line.startsWith("---") || line.startsWith("diff ")) {
+          span.classList.add("dl-head");
+        } else if (line.startsWith("@@")) {
+          span.classList.add("dl-hunk");
+        } else if (line.startsWith("+")) {
+          span.classList.add("dl-add");
+        } else if (line.startsWith("-")) {
+          span.classList.add("dl-del");
+        }
+        span.textContent = line + "\n";
+        frag.appendChild(span);
+      }
+      code.replaceChildren(frag);
+
+      // Prose wants a narrow measure; a diff wants width. Let the diff break out.
+      const blk = code.closest(".blk");
+      if (blk) blk.classList.add("blk-diff");
+    });
   }
 
   function applyTailDraft(flag) {

@@ -20,6 +20,13 @@
   --accent: #ffb454;
   --code-bg: #1b1f27;
   --mark: #3a3220;
+
+  --diff-add-bg: #12261a;
+  --diff-add-fg: #7ee787;
+  --diff-del-bg: #2d1516;
+  --diff-del-fg: #ffa198;
+  --diff-hunk-fg: #79c0ff;
+  --diff-head-fg: #8b93a3;
 }
 
 @media (prefers-color-scheme: light) {
@@ -37,6 +44,13 @@
     --accent: #b8752a;
     --code-bg: #f4f1ea;
     --mark: #ffeaa8;
+
+    --diff-add-bg: #e6ffec;
+    --diff-add-fg: #1a7f37;
+    --diff-del-bg: #ffebe9;
+    --diff-del-fg: #cf222e;
+    --diff-hunk-fg: #0969da;
+    --diff-head-fg: #7a8290;
   }
 }
 
@@ -449,6 +463,27 @@ pre[data-lang]::before {
   opacity: .75;
   pointer-events: none;
 }
+
+/* ---------- diff ---------- */
+.dl { display: block; }
+.dl-add { background: var(--diff-add-bg); color: var(--diff-add-fg); }
+.dl-del { background: var(--diff-del-bg); color: var(--diff-del-fg); }
+.dl-hunk { color: var(--diff-hunk-fg); }
+.dl-head { color: var(--diff-head-fg); font-weight: 600; }
+
+/* A diff wants more columns than prose does. Bleed into the article padding only
+   as far as it is safe: anything wider would be clipped by the scroller. */
+.blk-diff > pre {
+  margin-inline: -16px;
+  width: calc(100% + 32px);
+  padding-left: 0;
+  padding-right: 0;
+}
+.blk-diff .dl {
+  padding-left: 16px;
+  padding-right: 16px;
+}
+.blk-diff > pre > code { font-size: 12.2px; }
 
 .table-wrap { overflow-x: auto; margin: 1.2em 0; border-radius: 7px; border: 1px solid var(--line); }
 table { border-collapse: collapse; width: 100%; font-size: .93em; }
