@@ -1,0 +1,9 @@
+# Rust 构建产物
+/target
+
+# 验收截图与日志
+/.shots
+
+# 本地临时测试报告（由 scripts/live-test.ps1 生成）
+/reports/live.md
+/reports/reading.md
