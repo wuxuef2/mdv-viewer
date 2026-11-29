@@ -82,6 +82,35 @@
     if (flag && els.length) els[els.length - 1].classList.add("draft-tail");
   }
 
+  // 块内部（列表项）的增量更新：只动变化的 <li>，
+  // 这样在大列表上边写边读时，其他条目和选区都不受影响。
+  function applyInner(el, ops) {
+    const box = el.firstElementChild;
+    if (!box) return false;
+
+    let cur = 0;
+    for (const op of ops) {
+      if (op.op === "keep") {
+        cur += op.n;
+      } else if (op.op === "del") {
+        Array.prototype.slice.call(box.children, cur, cur + op.n)
+          .forEach((k) => k.remove());
+      } else if (op.op === "ins") {
+        const ref = box.children[cur] || null;
+        const tpl = document.createElement("template");
+        tpl.innerHTML = op.items.join("");
+        const frag = document.createDocumentFragment();
+        Array.from(tpl.content.children).forEach((n) => {
+          decorate(n);
+          frag.appendChild(n);
+        });
+        box.insertBefore(frag, ref);
+        cur += op.items.length;
+      }
+    }
+    return true;
+  }
+
   /* ==================== toast ==================== */
 
   function toast(msg) {
@@ -348,6 +377,12 @@
         docEl.insertBefore(frag, ref);
         els.splice(cursor, 0, ...nodes);
         cursor += nodes.length;
+      } else if (op.op === "inner") {
+        const el = els[cursor];
+        if (!el || !applyInner(el, op.ops)) {
+          post({ cmd: "resync" });
+          return;
+        }
       }
     }
 
