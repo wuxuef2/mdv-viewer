@@ -56,7 +56,7 @@ When you change one side, change the other in the same commit.
 ## Verifying a change
 
 ```powershell
-cargo test                                                    # 80 unit tests (64 core + 16 app)
+cargo test                                                    # 83 unit tests (64 core + 19 app)
 node --check web/app.js                                       # syntax only, no bundle step
 powershell -ExecutionPolicy Bypass -File scripts\live-test.ps1  # streaming acceptance run
 cargo build --release                                         # also proves rc.exe icon generation
@@ -72,7 +72,7 @@ content-only hash; a diff over those hashes produces cursor instructions
 (`keep` / `del` / `ins`, plus a nested `inner` level for list items) that the
 frontend applies to the DOM. Rust never touches pixels; the frontend never
 interprets Markdown. Everything else — tabs, inbox, outline, mermaid, single
-instance — is built on that one pipeline.
+instance, diff mode — is built on that one pipeline.
 
 ## Windows gotchas that cost real time here
 
@@ -93,7 +93,7 @@ instance — is built on that one pipeline.
 
 ## Constraints
 
-- No npm, no `node_modules`, no frontend bundler. The frontend is three static
+- No npm, no `node_modules`, no frontend bundler. The frontend is five static
   files inlined with `include_str!`.
 - No new runtime dependency without a sentence in the commit message explaining
   what it buys (`flate2` exists only to fit mermaid into the binary; `clap` only

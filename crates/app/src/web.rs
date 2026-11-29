@@ -15,6 +15,7 @@ use std::sync::OnceLock;
 
 const HTML: &str = include_str!("../../../web/index.html");
 const CSS: &str = include_str!("../../../web/style.css");
+const THEME: &str = include_str!("../../../web/theme.js");
 const I18N: &str = include_str!("../../../web/i18n.js");
 const JS: &str = include_str!("../../../web/app.js");
 
@@ -27,7 +28,13 @@ const MERMAID_GZ: &[u8] = include_bytes!("../../../web/vendor/mermaid.min.js.gz"
 const HIGHLIGHT_GZ: &[u8] = include_bytes!("../../../web/vendor/highlight.min.js.gz");
 
 pub fn page() -> String {
+    // The saved theme is baked into the page: resolving it after load would flash
+    // the default theme on every start.
+    let theme_pref = format!("window.MDV_THEME_PREF={:?};", crate::i18n::theme().code());
+
     HTML.replace("/*{{CSS}}*/", CSS)
+        .replace("//{{THEME_PREF}}", &theme_pref)
+        .replace("//{{THEME}}", THEME)
         .replace("//{{I18N}}", I18N)
         .replace("//{{JS}}", JS)
 }

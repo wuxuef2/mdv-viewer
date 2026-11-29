@@ -1,0 +1,20 @@
+{
+  "README.md": {
+    "### UI language": "### Theme\n\n![Dark theme](docs/screenshot-dark.png)\n\nThe toolbar's sun/moon button cycles `auto -> light -> dark`. `auto` follows the operating system and follows it live if you switch the system theme; an explicit choice wins over it. The native title bar follows along.\n\nThe choice is remembered in the same config file as the language, and it is baked into the page at start-up, so there is no flash of the wrong theme.\n\n### UI language"
+  },
+  "README.zh-CN.md": {
+    "### 界面语言": "### 外观\n\n![深色主题](docs/screenshot-dark.png)\n\n工具栏的太阳/月亮按钮循环切换 `自动 → 浅色 → 深色`。`自动` 跟随系统，系统主题变了它也实时跟；显式选择优先于它。原生标题栏会一起变，不会出现界面与标题栏割裂的情况。\n\n选择和语言存在同一份配置里，并且启动时就被烘进页面，所以不会先闪一下错误配色。\n\n### 界面语言"
+  },
+  "CHANGELOG.md": {
+    "### Interface": "### Interface\n\n- Light / dark / auto theme toggle in the toolbar, remembered across restarts and applied before first paint. `auto` follows the system theme live; the native title bar follows the choice.\n"
+  },
+  "CHANGELOG.zh-CN.md": {
+    "### 界面": "### 界面\n\n- 工具栏加了 深色 / 浅色 / 自动 外观切换，重启后记得，且在首次绘制前生效。`自动` 实时跟随系统；原生标题栏一起变。\n"
+  },
+  "AGENTS.md": {
+    "cargo test                                                    # 80 unit tests (64 core + 16 app)": "cargo test                                                    # 83 unit tests (64 core + 19 app)"
+  },
+  "AGENTS.zh-CN.md": {
+    "cargo test                                                    # 80 个单元测试（core 64 + app 16）": "cargo test                                                    # 83 个单元测试（core 64 + app 19）"
+  }
+}

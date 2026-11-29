@@ -68,6 +68,14 @@ mdv                                # open the newest .md in the current director
 
 **Single instance:** while mdv is running, `mdv other.md` does not open a new window. It adds the file to the existing window, switches to it and exits (61ms). That is exactly what an agent should call when it finishes a report.
 
+### Theme
+
+![Dark theme](docs/screenshot-dark.png)
+
+The toolbar's sun/moon button cycles `auto -> light -> dark`. `auto` follows the operating system and follows it live if you switch the system theme; an explicit choice wins over it. The native title bar follows along.
+
+The choice is remembered in the same config file as the language, and it is baked into the page at start-up, so there is no flash of the wrong theme.
+
 ### UI language
 
 The toolbar's rightmost button shows `自动 / 中文 / EN`; click it to cycle. `auto` follows the system locale, an explicit choice wins over it, and the setting is remembered across restarts.

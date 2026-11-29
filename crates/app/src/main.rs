@@ -541,6 +541,29 @@ fn main() -> Result<()> {
                         window.set_title(&window_title(&app));
                     }
 
+                    Some("set-theme") => {
+                        let next = match value.get("value").and_then(|v| v.as_str()) {
+                            Some("auto") => i18n::ThemePref::Auto,
+                            Some("light") => i18n::ThemePref::Light,
+                            Some("dark") => i18n::ThemePref::Dark,
+                            Some("cycle") => i18n::theme().next(),
+                            _ => i18n::theme(),
+                        };
+                        let pref = i18n::set_theme(next);
+                        push(&webview, &format!("window.MDV_setTheme({})", js_string(pref.code())));
+                    }
+
+                    // The frontend resolved `auto` (only it can see the system
+                    // setting) and reports which theme the native frame should use.
+                    Some("resolved-theme") => {
+                        let light = value.get("value").and_then(|v| v.as_str()) == Some("light");
+                        window.set_theme(Some(if light {
+                            tao::window::Theme::Light
+                        } else {
+                            tao::window::Theme::Dark
+                        }));
+                    }
+
                     Some("copy") => {
                         let text = value
                             .get("text")

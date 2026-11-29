@@ -154,6 +154,9 @@
       btn.title = T("btn.langTitle");
       btn.classList.toggle("on", pref !== "auto");
     }
+
+    // The theme button's tooltip is localized too, and theme.js owns it.
+    if (window.MDV_paintTheme) window.MDV_paintTheme();
   }
 
   /**

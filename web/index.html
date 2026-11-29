@@ -5,6 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>mdv</title>
 <style>/*{{CSS}}*/</style>
+<!-- The theme preference is baked in here so the first paint is already correct. -->
+<script>//{{THEME_PREF}}</script>
+<script>//{{THEME}}</script>
 </head>
 <body>
   <header id="tabs">
@@ -12,6 +15,7 @@
     <div id="tabtools">
       <button id="btn-quick" data-i18n="btn.quickTitle" data-i18n-attr="title"><span data-i18n="btn.quick">⌕ 打开</span></button>
       <button id="btn-side" data-i18n="btn.sideTitle" data-i18n-attr="title"><span data-i18n="btn.side">☰ 大纲</span></button>
+      <button id="btn-theme" class="on">☾</button>
       <button id="btn-lang" class="on">中文</button>
     </div>
   </header>

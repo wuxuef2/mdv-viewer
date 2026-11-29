@@ -92,8 +92,56 @@ impl LangPref {
     }
 }
 
+/// Explicit light/dark override, or follow the system.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ThemePref {
+    #[default]
+    Auto,
+    Light,
+    Dark,
+}
+
+impl ThemePref {
+    /// Auto -> light -> dark -> auto, for the toolbar button.
+    pub fn next(self) -> Self {
+        match self {
+            ThemePref::Auto => ThemePref::Light,
+            ThemePref::Light => ThemePref::Dark,
+            ThemePref::Dark => ThemePref::Auto,
+        }
+    }
+
+    pub fn code(self) -> &'static str {
+        match self {
+            ThemePref::Auto => "auto",
+            ThemePref::Light => "light",
+            ThemePref::Dark => "dark",
+        }
+    }
+
+    fn as_u8(self) -> u8 {
+        match self {
+            ThemePref::Auto => 0,
+            ThemePref::Light => 1,
+            ThemePref::Dark => 2,
+        }
+    }
+
+    fn from_u8(v: u8) -> Self {
+        match v {
+            1 => ThemePref::Light,
+            2 => ThemePref::Dark,
+            _ => ThemePref::Auto,
+        }
+    }
+}
+
 static LANG: AtomicU8 = AtomicU8::new(Lang::En as u8);
 static PREF: AtomicU8 = AtomicU8::new(0);
+/// Theme preference only. Which theme that resolves to is decided by the
+/// frontend, the only place that can see `prefers-color-scheme`.
+static THEME: AtomicU8 = AtomicU8::new(0);
 
 /// Map the system locale to one of our two languages. Anything not Chinese
 /// falls back to English.
@@ -112,30 +160,38 @@ fn resolve_system() -> Lang {
     }
 }
 
-/// Read the saved preference (a missing or broken config means `Auto`) and make
-/// it the live language.
+/// Read the saved preferences (a missing or broken config means "follow the
+/// system" for both) and make the language live.
 pub fn load() {
-    let pref = config_candidates()
+    let cfg = config_candidates()
         .iter()
         .find_map(|path| {
             std::fs::read_to_string(path)
                 .ok()
                 .and_then(|text| serde_json::from_str::<Config>(&text).ok())
         })
-        .map(|c| c.lang)
         .unwrap_or_default();
 
-    apply(pref);
+    apply_lang(cfg.lang);
+    THEME.store(cfg.theme.as_u8(), Ordering::Relaxed);
 }
 
 /// Switch preference, persist it, return the language now in effect.
 pub fn set_pref(pref: LangPref) -> Lang {
-    apply(pref);
-    save(pref);
+    apply_lang(pref);
+    save();
     lang()
 }
 
-fn apply(pref: LangPref) {
+/// Remember the theme choice. `auto` is resolved in the frontend, so this only
+/// stores what was asked for.
+pub fn set_theme(pref: ThemePref) -> ThemePref {
+    THEME.store(pref.as_u8(), Ordering::Relaxed);
+    save();
+    theme()
+}
+
+fn apply_lang(pref: LangPref) {
     PREF.store(pref.as_u8(), Ordering::Relaxed);
     LANG.store(pref.resolve() as u8, Ordering::Relaxed);
 }
@@ -148,14 +204,23 @@ pub fn pref() -> LangPref {
     LangPref::from_u8(PREF.load(Ordering::Relaxed))
 }
 
+pub fn theme() -> ThemePref {
+    ThemePref::from_u8(THEME.load(Ordering::Relaxed))
+}
+
 #[derive(Debug, Default, Serialize, Deserialize)]
 struct Config {
     #[serde(default)]
     lang: LangPref,
+    #[serde(default)]
+    theme: ThemePref,
 }
 
-fn save(pref: LangPref) {
-    let json = match serde_json::to_string_pretty(&Config { lang: pref }) {
+fn save() {
+    let json = match serde_json::to_string_pretty(&Config {
+        lang: pref(),
+        theme: theme(),
+    }) {
         Ok(j) => j,
         Err(_) => return,
     };
@@ -176,7 +241,7 @@ fn save(pref: LangPref) {
         }
     }
 
-    eprintln!("could not persist the language preference ({last_error})");
+    eprintln!("could not persist the preferences ({last_error})");
 }
 
 /// One of the few strings Rust itself emits. An unknown key returns the key,
@@ -197,6 +262,14 @@ pub fn t(key: &str) -> &'static str {
         (Lang::En, "diff.staged") => "staged changes",
         (Lang::Zh, "diff.workingTree") => "工作区改动",
         (Lang::En, "diff.workingTree") => "working tree",
+        (Lang::Zh, "theme.auto") => "外观：自动",
+        (Lang::En, "theme.auto") => "Appearance: auto",
+        (Lang::Zh, "theme.light") => "外观：浅色",
+        (Lang::En, "theme.light") => "Appearance: light",
+        (Lang::Zh, "theme.dark") => "外观：深色",
+        (Lang::En, "theme.dark") => "Appearance: dark",
+        (Lang::Zh, "theme.hint") => "点击切换",
+        (Lang::En, "theme.hint") => "click to switch",
         _ => "?",
     }
 }
@@ -295,6 +368,36 @@ mod tests {
         set_pref(LangPref::En);
         assert_eq!(t("nope.nothing"), "?");
         set_pref(LangPref::Auto);
+    }
+
+    #[test]
+    fn theme_preference_cycles_through_three_states() {
+        assert_eq!(ThemePref::Auto.next(), ThemePref::Light);
+        assert_eq!(ThemePref::Light.next(), ThemePref::Dark);
+        assert_eq!(ThemePref::Dark.next(), ThemePref::Auto);
+    }
+
+    #[test]
+    fn theme_is_independent_of_language() {
+        let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+
+        set_pref(LangPref::En);
+        set_theme(ThemePref::Dark);
+        assert_eq!(theme(), ThemePref::Dark);
+        assert_eq!(lang(), Lang::En, "changing the theme must not move the language");
+
+        set_theme(ThemePref::Auto);
+        set_pref(LangPref::Auto);
+    }
+
+    #[test]
+    fn config_reads_both_fields_and_defaults_what_is_missing() {
+        let c: Config = serde_json::from_str(r#"{"lang":"en","theme":"dark"}"#).unwrap();
+        assert_eq!((c.lang, c.theme), (LangPref::En, ThemePref::Dark));
+
+        // A config written before themes existed must still load.
+        let c: Config = serde_json::from_str(r#"{"lang":"zh"}"#).unwrap();
+        assert_eq!(c.theme, ThemePref::Auto);
     }
 
     #[test]
