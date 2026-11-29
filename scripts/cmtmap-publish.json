@@ -1,0 +1,7 @@
+{
+  "scripts/publish.ps1": {
+    "    $curlArgs = @(\"-sS\", \"-X\", $Method, \"-H\", \"Authorization: Bearer $Token\",": "    $curlArgs = @(\"-sS\", \"--max-time\", \"180\", \"-X\", $Method, \"-H\", \"Authorization: Bearer $Token\",",
+    "Copy-Item \"README.md\", \"LICENSE\", \"CHANGELOG.md\" $stage": "Copy-Item \"README.md\", \"README.zh-CN.md\", \"LICENSE\", \"CHANGELOG.md\", \"CHANGELOG.zh-CN.md\", \"AGENTS.md\" $stage",
+    "    $code = & curl.exe -sS -X POST -H \"Authorization: Bearer $Token\" `": "    $code = & curl.exe -sS --max-time 600 -X POST -H \"Authorization: Bearer $Token\" `"
+  }
+}

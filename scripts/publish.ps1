@@ -38,7 +38,7 @@ function Fail($msg) { Write-Host "    $msg" -ForegroundColor Red }
 function Invoke-Api {
     param([string]$Method, [string]$Url, [string]$BodyFile, [string]$OutputFile)
 
-    $curlArgs = @("-sS", "-X", $Method, "-H", "Authorization: Bearer $Token",
+    $curlArgs = @("-sS", "--max-time", "180", "-X", $Method, "-H", "Authorization: Bearer $Token",
                   "-H", "Accept: application/vnd.github+json",
                   "-H", "X-GitHub-Api-Version: 2022-11-28",
                   "-H", "User-Agent: mdv-publish", "-w", "%{http_code}")
@@ -79,7 +79,7 @@ Step "package"
 if (Test-Path (Join-Path $root "dist")) { Remove-Item (Join-Path $root "dist") -Recurse -Force }
 New-Item -ItemType Directory -Path $stage -Force | Out-Null
 Copy-Item "target\release\mdv.exe" (Join-Path $stage "mdv.exe")
-Copy-Item "README.md", "LICENSE", "CHANGELOG.md" $stage
+Copy-Item "README.md", "README.zh-CN.md", "LICENSE", "CHANGELOG.md", "CHANGELOG.zh-CN.md", "AGENTS.md" $stage
 
 $zip = Join-Path $root "dist\mdv-$Version-win64.zip"
 Compress-Archive -Path $stage -DestinationPath $zip -CompressionLevel Optimal
@@ -176,7 +176,7 @@ Step "upload assets"
 foreach ($file in @($zip, $hashFile)) {
     $name = [System.IO.Path]::GetFileName($file)
     $url = "$uploadUrl?name=$name"
-    $code = & curl.exe -sS -X POST -H "Authorization: Bearer $Token" `
+    $code = & curl.exe -sS --max-time 600 -X POST -H "Authorization: Bearer $Token" `
         -H "Content-Type: application/octet-stream" -H "User-Agent: mdv-publish" `
         --data-binary "@$file" -o NUL -w "%{http_code}" $url
     if ([int]$code -eq 201) { Ok "uploaded $name" } else { Fail "upload $name failed (HTTP $code)" }
