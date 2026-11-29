@@ -132,6 +132,7 @@ mdv --diff --path services  # 只看某个子目录
 | `Ctrl+B` | 收起/展开大纲 |
 | `Ctrl+W` | 关闭当前标签 |
 | `Ctrl+Tab` / `Ctrl+Shift+Tab` | 切换标签 |
+| `Alt+←` / `Alt+→` | 后退 / 前进：走过的标签，以及从大纲、脚注跳过去的位置 |
 | `Ctrl+R` | 强制重载 |
 
 ## 结构

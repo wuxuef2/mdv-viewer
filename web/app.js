@@ -85,7 +85,11 @@
     if (href.startsWith("#")) {
       const id = decodeURIComponent(href.slice(1));
       const el = document.getElementById(id);
-      if (el) el.scrollIntoView({ block: "center" });
+      if (el) {
+        // A footnote is a place you leave and come back from, so it is a step too
+        navRemember(activeTab, scrollRatio());
+        el.scrollIntoView({ block: "center" });
+      }
       return;
     }
     if (/^(https?|mailto):/i.test(href)) {
@@ -453,6 +457,54 @@
     }
   }
 
+  /* ==================== back / forward ==================== */
+
+  // A position is a tab *plus* where you were in it, not just a tab: the outline
+  // jumps within one document, and coming back has to land on the passage you
+  // left rather than at the top of the same file.
+  const navBack = [];
+  const navFwd = [];
+  const NAV_LIMIT = 100;
+  let navTarget = null;  // ratio the next open() must restore instead of the tab's own
+  let navQuiet = false;  // the pending activation is ours, so it is not a new entry
+
+  function navRemember(id, ratio) {
+    const last = navBack[navBack.length - 1];
+    // Repeating the same place must not fill the stack with no-op steps
+    if (last && last.id === id && Math.abs(last.ratio - ratio) < 0.002) return;
+    navBack.push({ id, ratio });
+    if (navBack.length > NAV_LIMIT) navBack.shift();
+    navFwd.length = 0;
+  }
+
+  function navStep(back) {
+    const from = back ? navBack : navFwd;
+    const to = back ? navFwd : navBack;
+
+    while (from.length) {
+      const entry = from.pop();
+      // A tab closed since then cannot be navigated to. Drop it and keep walking,
+      // so Alt+Left still works after the target went away.
+      if (entry.id !== activeTab && !tabs.some((t) => t.id === entry.id)) continue;
+
+      to.push({ id: activeTab, ratio: scrollRatio() });
+      if (to.length > NAV_LIMIT) to.shift();
+
+      if (entry.id === activeTab) {
+        setStick(false);
+        ignoreScrollUntil = performance.now() + 220;
+        scroller.scrollTop = entry.ratio * maxScroll();
+        updateProgress();
+        scheduleOutlineSync();
+      } else {
+        navTarget = entry.ratio;
+        navQuiet = true;
+        post({ cmd: "activate", id: entry.id });
+      }
+      return;
+    }
+  }
+
   /* ==================== tab strip ==================== */
 
   function renderTabs() {
@@ -504,8 +556,13 @@
   function onTabs(list, activeId) {
     // Record the current tab's position before switching away
     if (els.length && els[0].isConnected) tabScroll.set(activeTab, scrollRatio());
+    const next = activeId || 0;
+    // Every user-driven switch lands here: a tab click, Ctrl+Tab, quick open, a link.
+    // One rule instead of a call at each of those sites.
+    if (!navQuiet && next !== activeTab) navRemember(activeTab, scrollRatio());
+    navQuiet = false;
     tabs = list || [];
-    activeTab = activeId || 0;
+    activeTab = next;
     renderTabs();
   }
 
@@ -605,6 +662,7 @@
     const el = els[index];
     if (!el) return;
     markInput();
+    navRemember(activeTab, scrollRatio());
     setStick(false);
     const top = el.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop;
     ignoreScrollUntil = performance.now() + 220;
@@ -747,10 +805,19 @@
     applyTailDraft(msg.tailDraft);
     observeMermaid();
 
-    // Restore order: this tab's remembered position > follow the tail if still writing > top
-    const saved = tabScroll.get(activeTab);
+    // Restore order: where history sends us > this tab's remembered position >
+    // follow the tail if still writing > top
+    const navRatio = navTarget;
+    navTarget = null;
+    const saved = navRatio !== null ? navRatio : tabScroll.get(activeTab);
     if (saved !== undefined) {
       setStick(false);
+      if (navRatio !== null) {
+        // Landing here by history makes this the tab's remembered position too, and
+        // the restored scroll must not be mistaken for the user scrolling to the tail.
+        tabScroll.set(activeTab, navRatio);
+        ignoreScrollUntil = performance.now() + 220;
+      }
       scroller.scrollTop = saved * maxScroll();
     } else if (msg.tailDraft) {
       setStick(true);
@@ -1203,6 +1270,13 @@
     if (ctrl && (k === "r" || k === "R")) { post({ cmd: "reload" }); e.preventDefault(); return; }
     if (ctrl && k === "Tab") {
       post({ cmd: e.shiftKey ? "prev" : "next" });
+      e.preventDefault();
+      return;
+    }
+    // Reading history: the outline and footnote links move you somewhere, and this
+    // is the way back. Alt+Left is the browser instinct, so it should work here too.
+    if (e.altKey && !ctrl && (k === "ArrowLeft" || k === "ArrowRight")) {
+      navStep(k === "ArrowLeft");
       e.preventDefault();
       return;
     }

@@ -132,6 +132,7 @@ Limits, stated plainly: unified only (no side-by-side), read-only, no hunk foldi
 | `Ctrl+B` | Show/hide the sidebar |
 | `Ctrl+W` | Close the current tab |
 | `Ctrl+Tab` / `Ctrl+Shift+Tab` | Cycle tabs |
+| `Alt+←` / `Alt+→` | Back / forward through reading positions: earlier tabs, and the passages you jumped to from the outline or a footnote |
 | `Ctrl+R` | Force reload |
 
 ## Layout
