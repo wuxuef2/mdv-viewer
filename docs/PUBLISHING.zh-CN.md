@@ -1,89 +1,55 @@
-# 发布状态与剩下的一步
+# 发布状态
 
-<p><a href=PUBLISHING.md>English</a> · <b>简体中文</b></p>
+<p><a href="PUBLISHING.md">English</a> · <b>简体中文</b></p>
 
-## 现在的状态
+## 现在到哪一步了
 
 | 项 | 状态 |
 |---|---|
-| 代码 | 30 个提交，工作区干净 |
-| Tag | `v0.1.0` 打在 HEAD 上 |
-| 远端 | `origin = git@github.com:wuxuef2/mdv-viewer.git`（SSH） |
-| SSH 认证 | ✅ 通过（`Hi wuxuef2! You've successfully authenticated`） |
-| GitHub 仓库 | ❌ **不存在** — `mdv-viewer` 返回 404 |
-| 发布工件 | ✅ `dist/mdv-v0.1.0-win64.zip`（2.35 MB）+ `.sha256` |
-| 发布说明 | ✅ `docs/RELEASE-v0.1.0.md` |
-| 一键脚本 | ✅ `scripts/publish.ps1`（已演练：打包、无 token 提示、手动步骤输出） |
+| 仓库 | ✅ <https://github.com/wuxuef2/mdv-viewer>（公开） |
+| 代码 | ✅ 已推送，`main` 跟踪 `origin/main` |
+| Tag | ✅ `v0.1.0` 已推送 |
+| 发布工件 | ✅ 本地已生成：`dist/mdv-v0.1.0-win64.zip` + `.sha256` |
+| 发布说明 | ✅ `docs/RELEASE-v0.1.0.zh-CN.md` |
+| **GitHub Release** | ❌ **还没发布** —— 需要走下面两条路之一 |
 
-**为什么卡住**：`git push` 只能推到**已存在**的仓库；而"创建仓库"和"上传 release 资产"都是 GitHub **API** 操作，SSH key 解决不了。
-
-所以只差**两个 API 动作**：
-
-1. `POST /user/repos` —— 建仓库 `wuxuef2/mdv-viewer`（public）
-2. `POST /repos/.../releases` + `POST uploads.github.com/.../assets` —— 发 Release 并上传 zip
+代码已经全部发布，只差 Release 这个对象本身和它的二进制附件。建 Release、传附件都走 GitHub API，SSH key 做不到。
 
 ---
 
-## 路线 A：给我一个 token，一条命令做完
+## 路线 A：点两下（不需要 token）
+
+1. 打开 <https://github.com/wuxuef2/mdv-viewer/releases/new?tag=v0.1.0>
+2. 标题：`mdv v0.1.0`
+3. 正文：粘贴 [`docs/RELEASE-v0.1.0.zh-CN.md`](RELEASE-v0.1.0.zh-CN.md) 的内容（想要英文正文就粘 `RELEASE-v0.1.0.md`）
+4. 附件：从 `dist\` 拖入
+   - `mdv-v0.1.0-win64.zip`
+   - `mdv-v0.1.0-win64.zip.sha256`
+5. 发布
+
+## 路线 B：交给脚本
 
 ```powershell
 $env:GITHUB_TOKEN = "ghp_xxxxxxxx"     # classic，勾 repo
-powershell -ExecutionPolicy Bypass -File scripts\publish.ps1
-```
-
-脚本会依次：编译 → 打包 → （仓库不存在则创建）→ SSH 推送 `main` 与 `v0.1.0` → 创建 Release → 上传 zip 与 `.sha256`。
-
-只补做 Release（仓库已存在时）：
-
-```powershell
 powershell -ExecutionPolicy Bypass -File scripts\publish.ps1 -SkipRepoCreate -SkipPush
 ```
 
-## 路线 B：你自己点两下
-
-1. 打开 <https://github.com/new>
-   - Repository name: `mdv-viewer`
-   - **Public**
-   - **不要**勾 "Add a README file" / "Add .gitignore" / "Choose a license"（否则首次 push 会冲突）
-2. 建好后告诉我，我用 SSH 推代码和 tag（这一步不需要 token）：
-
-```powershell
-git push -u origin main
-git push origin v0.1.0
-```
-
-3. 发布 Release（也需要你点，因为上传资产走 API）：
-
-   打开 <https://github.com/wuxuef2/mdv-viewer/releases/new?tag=v0.1.0>
-
-   - Title: `mdv v0.1.0`
-   - 正文：粘贴 `docs/RELEASE-v0.1.0.md`
-   - 附件：拖入 `dist/mdv-v0.1.0-win64.zip` 和 `dist/mdv-v0.1.0-win64.zip.sha256`
+它会打包、建 Release、上传 zip 和校验文件。没有 token 时也会把打包做完并打印手动步骤。
 
 ---
 
-## 手动命令备查（不想用脚本时）
+## 以后发新版本
 
 ```powershell
-cd C:\Users\huangwenjun\Documents\wuxuef\viewer
-
-# 1. 建仓库（网页做，或用 API）
-# 2. 推送
-git push -u origin main
-git push origin v0.1.0
-
-# 3. 打包（脚本已经产出一份，需要重做时）
-cargo build --release
-$stage = "dist\mdv-v0.1.0-win64"
-New-Item -ItemType Directory -Path $stage -Force | Out-Null
-Copy-Item "target\release\mdv.exe" $stage
-Copy-Item README.md, LICENSE, CHANGELOG.md $stage
-Compress-Archive -Path $stage -DestinationPath "dist\mdv-v0.1.0-win64.zip" -Force
-Get-FileHash "dist\mdv-v0.1.0-win64.zip" -Algorithm SHA256
+# 1. 改 Cargo.toml 的版本号，更新 CHANGELOG（中英两份）
+# 2. 打 tag 并推送
+git tag -a v0.1.1 -m "mdv v0.1.1"
+git push origin main && git push origin v0.1.1
+# 3. 发 Release（上面路线 A 或 B，换成新 tag 与说明）
 ```
 
-## 发布后建议改一下的地方
+## 发布后建议
 
-- 仓库描述（脚本用的是英文，网页上可改成中文）
-- 加 Topics：`rust` `markdown` `viewer` `wry` `webview2` `agent` `ai-coding`
-- README 顶部的图标已经指向 `assets/icon-256.png`，公开后会自动显示
+- 仓库描述：脚本会写英文的，想改中文上去网页改
+- Topics：`rust` `markdown` `viewer` `wry` `webview2` `agent` `ai-coding`
+- README 已经指向 `assets/icon-256.png`，仓库首页会自动显示图标
