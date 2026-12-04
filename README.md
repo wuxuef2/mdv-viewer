@@ -67,7 +67,8 @@ mdv report.md                      # open one report
 mdv a.md b.md c.md                 # open three tabs
 mdv src\main.rs                    # open a source file
 mdv reports\                       # open the newest report in that directory
-mdv                                # open the newest .md in the current directory
+mdv                                # reopen what the last launch opened
+mdv --register                     # double-clicking a .md opens it here from now on
 ```
 
 **Single instance:** while mdv is running, `mdv other.md` does not open a new window. It adds the file to the existing window, switches to it and exits (61ms). That is exactly what an agent should call when it finishes a report.
@@ -118,6 +119,19 @@ Source files are in the file tree, in quick open (`Ctrl+P`) and can be dropped o
 
 There is no symbol outline or folding yet -- `Ctrl+F` is how you find a name in a long file. Colour comes from the vendored highlight.js and its 36 grammars (listed in `web/vendor/README.md`); a language it does not carry (PowerShell, Dart) still opens, numbered and flat.
 
+### Double-clicking a .md (Windows)
+
+`mdv --register` makes mdv the handler for `.md` and `.markdown`, so a double-click in Explorer opens the file here instead of in whatever used to open it:
+
+```powershell
+mdv --register                     # .md and .markdown
+mdv --register --ext md,log,txt    # any list you like
+mdv --unregister                   # undo, with the same --ext
+```
+
+It writes per-user keys under `HKEY_CURRENT_USER\Software\Classes` (`mdv.Markdown`, its `shell\open\command`, and each extension's `OpenWithProgids`), so no administrator is needed and nothing is installed. It registers *the executable you ran it from*: move the exe and run it again.
+
+Two things worth knowing. Windows 8 and later protect the default handler of an extension with a `UserChoice` hash no application may write, so when a default is already recorded, mdv still appears in **Open with** and one click on *Always use this app* finishes the job -- `--register` prints that reminder. And because mdv is a console application, launched from Explorer it would otherwise flash a black window beside the reader; it hides the console it owns and leaves a terminal's console alone, which is what keeps `mdv --help` and `--register` readable when you do run them from one.
 ### Drafting
 
 Sometimes the thing you have to write is not a report: a long message to a colleague, a checklist, the paragraph you will paste into a chat. `Ctrl+N` -- or the **+** beside the sidebar's 文件 head -- creates `name.md` in the folder the tree is showing and puts you in the **draft pad**: the raw Markdown in a textarea, the tree still beside it.
@@ -245,6 +259,6 @@ $env:MDV_PORT_FILE = "C:\tmp\mdv-port.txt"   # override the single-instance port
 ## Verifying
 
 ```powershell
-cargo test                                                  # 138 unit tests (100 core + 38 app)
+cargo test                                                  # 142 unit tests (100 core + 42 app)
 powershell -ExecutionPolicy Bypass -File scripts\live-test.ps1   # real streaming acceptance run
 ```

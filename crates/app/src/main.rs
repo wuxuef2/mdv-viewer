@@ -6,6 +6,7 @@
 //!   3. keep several reports open in tabs, with VS Code muscle memory;
 //!   4. press y on a selection to copy an `@path:lines` quote back to the agent.
 
+mod assoc;
 mod diffview;
 mod i18n;
 mod plainview;
@@ -317,7 +318,7 @@ fn push_closed(closed: &mut Vec<PathBuf>, path: PathBuf) {
     name = "mdv",
     version,
     about = "A Markdown report viewer built for the agent era",
-    after_help = "If an instance is already running this hands the files to it instead of opening a new window."
+    after_help = "If an instance is already running this hands the files to it instead of opening a new window.\nRun `mdv --register` once to make double-clicking a .md open it here."
 )]
 struct Cli {
     /// Show the repository's uncommitted changes instead of a Markdown report
@@ -332,6 +333,20 @@ struct Cli {
     #[arg(long, value_name = "PATH")]
     path: Option<String>,
 
+    /// Register mdv as the handler for Markdown files, then exit (per-user, no admin);
+    /// double-clicking a .md then opens it here
+    #[arg(long)]
+    register: bool,
+
+    /// Undo --register
+    #[arg(long)]
+    unregister: bool,
+
+    /// With --register/--unregister: comma separated extensions, no dots
+    /// (default "md,markdown")
+    #[arg(long, value_name = "LIST")]
+    ext: Option<String>,
+
     /// Files to open: a report, a log or a source file (several allowed);
     /// a directory opens its newest report
     #[arg(value_name = "PATH")]
@@ -339,10 +354,27 @@ struct Cli {
 }
 
 fn main() -> Result<()> {
+    // Launched by Explorer -- a double-click on a .md -- we own a console window nobody
+    // asked for. A launch from a terminal inherits one that has to stay visible, and the
+    // number of processes on the console is what tells the two apart.
+    hide_own_console();
+
     // Resolve the saved state before anything can render or resolve a target.
     i18n::load();
     let cli = Cli::parse();
     let mut args = cli.paths.clone();
+
+    // Registering is a one-shot command with no window: do it before anything can
+    // decide to hand off to the running instance.
+    if cli.register || cli.unregister {
+        let exts = assoc::parse_exts(cli.ext.as_deref());
+        let code = if cli.register {
+            assoc::register(&exts)
+        } else {
+            assoc::unregister(&exts)
+        };
+        std::process::exit(code);
+    }
 
     // Remember what this launch was asked for *before* the hand-off: the window that
     // ends up showing it may be the one already running, but the next bare launch
@@ -1281,6 +1313,41 @@ fn quick_item(root: &Path, path: &Path, positions: &[usize]) -> serde_json::Valu
     })
 }
 
+/// Hide the console window when this process is the only thing on it.
+///
+/// mdv is built as a console application so `--help`, `--version` and `--register`
+/// print something when run from a terminal. Explorer has no terminal, so a
+/// double-click gives the process a console of its own -- a black window next to the
+/// reader. If the console has a shell on it, it is not ours to touch.
+#[cfg(target_os = "windows")]
+fn hide_own_console() {
+    use std::ffi::c_void;
+
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetConsoleProcessList(list: *mut u32, count: u32) -> u32;
+        fn GetConsoleWindow() -> *mut c_void;
+    }
+    #[link(name = "user32")]
+    extern "system" {
+        fn ShowWindow(hwnd: *mut c_void, cmd: i32) -> i32;
+    }
+
+    const SW_HIDE: i32 = 0;
+    let mut list = [0u32; 2];
+    // SAFETY: the buffer is ours and the length is the buffer's real length
+    let attached = unsafe { GetConsoleProcessList(list.as_mut_ptr(), list.len() as u32) };
+    if attached != 1 {
+        return;
+    }
+    let hwnd = unsafe { GetConsoleWindow() };
+    if !hwnd.is_null() {
+        unsafe { ShowWindow(hwnd, SW_HIDE) };
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn hide_own_console() {}
 /// What a relative path typed into quick open is relative to: the working directory,
 /// because that is what `mdv some/file.md` on the command line would mean.
 fn working_dir() -> PathBuf {

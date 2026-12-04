@@ -36,6 +36,11 @@
 
 Everything since v0.2.0. Two things change: any source file can be opened and read as a tab, and the repository view becomes a tab like the reports -- the first step of the split view.
 
+### Double-clicking a .md, and no console flash
+
+- **`mdv --register`** makes mdv the handler for `.md` and `.markdown` (or any list, via `--ext`), so double-clicking a report in Explorer opens it here. It writes per-user keys under `HKCU\Software\Classes` through `reg.exe` -- no administrator, no installer, no new dependency -- and registers the executable it was run from.
+- Windows has guarded an extension's *default* handler with a `UserChoice` hash since version 8, and no application may write it. So the command registers the ProgID, the open command and the extension's `OpenWithProgids`, sets the default only where Windows has no choice recorded yet, and prints the one-click reminder for the case where it does.
+- mdv is a console application (`--help`, `--version` and `--register` print in the terminal). Launched by Explorer it used to flash a black console window next to the reader; it now hides a console it owns and leaves a shell's console alone, which is what keeps terminal output readable.
 ### Source files
 
 - **Any source file opens as a tab**: `mdv src/main.rs`, quick open, or a drop. One row per line with a clickable number, so `@src/main.rs:41` is a reference you can paste back into a prompt. Clicking a line number copies it -- logs get that for free too.

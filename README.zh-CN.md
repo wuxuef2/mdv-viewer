@@ -67,7 +67,8 @@ mdv report.md                      # 打开一份
 mdv a.md b.md c.md                 # 开三个标签
 mdv src\main.rs                    # 打开一个源码文件
 mdv reports\                       # 打开这个目录里最新的那份
-mdv                                # 打开当前目录里最新的 .md
+mdv                                # 打开上次打开的那一份
+mdv --register                     # 以后双击 .md 就是用这个窗口打开
 ```
 
 **单实例**：已经在运行时，再执行 `mdv other.md` 不会开新窗口，而是把文件加进现有窗口并切过去，然后自己退出（61ms）。这正是 agent 收尾时该调用的方式。
@@ -118,6 +119,19 @@ mdv src\main.rs
 
 暂时没有符号大纲、不能折叠 —— 长文件里找名字用 `Ctrl+F`。能上多少色取决于内嵌的 highlight.js（36 种语法，清单在 `web/vendor/README.md`）；它没有的语言（PowerShell、Dart）照样能开，有行号、只是不上色。
 
+### 双击 .md（Windows）
+
+`mdv --register` 把 mdv 登记成 `.md` / `.markdown` 的处理程序，之后在资源管理器里双击就是用这个窗口打开：
+
+```powershell
+mdv --register                     # .md 和 .markdown
+mdv --register --ext md,log,txt    # 想绑哪些写哪些
+mdv --unregister                   # 撤销，--ext 一样
+```
+
+写的是 `HKEY_CURRENT_USER\Software\Classes` 下的当前用户键（`mdv.Markdown`、它的 `shell\open\command`、每个后缀的 `OpenWithProgids`），不需要管理员、也不安装任何东西。登记的是**你运行它的那个 exe**：把 exe 挪了位置就再跑一次。
+
+两点需要知道。Windows 8 之后，一个后缀的"默认程序"由一枚应用无权写入的 `UserChoice` 哈希守着，所以当系统里已经记了默认程序时，mdv 只会出现在**打开方式**里，最后一步要在那儿点一次「始终使用此应用」——`--register` 会把这句提醒打出来。另外 mdv 是控制台程序，从资源管理器启动时本来会在阅读窗口旁边闪一个黑框；现在它只隐藏自己独占的那个控制台，终端里的控制台不碰，所以在终端里跑 `mdv --help` 和 `--register` 照样能看到输出。
 ### 起稿
 
 有时候要写的不是报告：发给同事的一大段话、一份清单、待会儿要粘进聊天的那段。`Ctrl+N`（或侧栏「文件」右边那个 **+**）会在当前文件夹里建一份 `name.md`，直接进**草稿模式**：原文 Markdown 放在输入框里，文件树还在旁边。
@@ -245,6 +259,6 @@ $env:MDV_PORT_FILE = "C:\tmp\mdv-port.txt"   # 覆盖单实例端口文件位置
 ## 验收
 
 ```powershell
-cargo test                                                  # 138 个单元测试（core 100 + app 38）
+cargo test                                                  # 142 个单元测试（core 100 + app 42）
 powershell -ExecutionPolicy Bypass -File scripts\live-test.ps1   # 真实流式渲染验收
 ```
