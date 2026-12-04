@@ -2,7 +2,7 @@
 
 > **这不是对外文档。** 它是给"下一轮会话"或未来自己的接力说明，所以中文单语，
 > 不按 README 那套中英成对的规则维护。
-> 最后更新：v0.3.0 发布完成。
+> 最后更新：v0.3.0 之后补完「右键标签的复制路径 / 打开所在目录」和「快速打开接受完整路径」。
 
 ---
 
@@ -13,7 +13,9 @@
 
 **v0.3.0 已经发布**（tag、GitHub Release、zip + sha256 全在）。这一版包含「源码阅读」
 和「diff 变成标签」两件事。
-下一个大迭代是**分屏**：用户已批准，要单独发一版（v0.4.0），施工图在下面「分屏（v0.4.0）」一节。
+之后又落了三个小需求（未发版）：标签右键的「复制路径 / 打开所在目录」（手势和名字都跟 VS Code
+一致）、`Ctrl+P` 接受任意完整路径。下一个大迭代仍是**分屏**：用户已批准，要单独发一版（v0.4.0），
+施工图在下面「分屏（v0.4.0）」一节。
 
 ---
 
@@ -21,17 +23,19 @@
 
 ```
 仓库      git@github.com:wuxuef2/mdv-viewer.git   (public, MIT)
-HEAD      main = v0.3.0 的 tag + 1 个文档提交（发布记录，无代码差异），`git log -1` 看具体
+HEAD      main = v0.3.0 之后 3 个功能提交（复制路径 / 打开所在目录 / 快速打开接受完整路径），
+          `git log -3` 看具体
 提交数    以 `git rev-list --count HEAD` 为准（v0.3.0 发布时是 68；别在文档里写死，写完就过时）
 标签      v0.1.0 -> 79a534d   v0.2.0 -> 056c663   v0.3.0 -> 7570301（都已推送）
-测试      121 通过（core 91 + app 30），`cargo test` 干净
+测试      127 通过（core 93 + app 34），`cargo test` 干净
 release   v0.3.0 已发布 https://github.com/wuxuef2/mdv-viewer/releases/tag/v0.3.0
           资产 mdv-v0.3.0-win64.zip (2,753,038 B, sha256 F0192214C03CDA07…)
           + 同名 .sha256；回下载的 zip 与 dist/ 逐字节相同，release 页匿名可访问
 工作区    干净
 ```
 
-规模：core 3685 行 / app 2635 行 / 前端 2771 行 / vendor 1.63 MB，release exe 3.76 MB
+规模（下面是 v0.3.0 发布时的量，这一轮又加了约 250 行，没重新逐文件数）：core 3685 行 /
+app 2635 行 / 前端 2771 行 / vendor 1.63 MB，release exe 3.76 MB
 （冷启动中位数仍是 217ms，5 次实测；二进制比 v0.2.0 的 3.75MB 多了约 14KB）。
 
 **v0.2.0 里哪些结论是"真跑过"的**（不是"编译过了"）：
@@ -59,6 +63,15 @@ release   v0.3.0 已发布 https://github.com/wuxuef2/mdv-viewer/releases/tag/v0
 v0.3.0 的另一半（diff 变成标签）在当时那个提交里验证过：`mdv --diff report.md` 两个标签、
 `Ctrl+Tab` 跨内容类型、`Alt+←` 从 diff 回报告、转发文件加成第三个标签且进程数仍为 1、
 仓库改动实时刷新让 rev 到 1 且大纲出现新 hunk 分组。
+
+**未发布这一轮里哪些结论是"真跑过"的**：
+
+| 结论 | 怎么验证的 |
+|---|---|
+| 标签右键菜单 | GUI：右键标签弹出「复制路径 / 打开所在目录」，WebView2 自带菜单没有跟着弹（截图确认） |
+| 复制路径 | GUI：剪贴板先塞哨兵值，点菜单项后变成 `C:/…/viewer/reports/reading.md`，并弹「已复制文件路径」 |
+| 打开所在目录 | GUI：菜单项触发后 `EnumWindows` 里出现 `CabinetWClass :: reports - 文件资源管理器`；临时 `eprintln!` 打出实参 `explorer "/select,C:\…\reports\reading.md"`（诊断已删除） |
+| 粘贴完整路径 | 单测（core `resolve_query_path`：绝对/相对/带引号/带尾空格/`..`/目录→最新报告/图片拒绝）；GUI 这一项**未做**，因为要驱动 IME + 粘贴，成本高于收益 |
 
 ---
 
@@ -101,6 +114,8 @@ v0.3.0 的另一半（diff 变成标签）在当时那个提交里验证过：`m
 | 语言 | 工具栏 自动/中文/EN | 两份字典 |
 | 链接 | 报告内点击 | 外链→浏览器、相对→新标签、锚点→滚动 |
 | 复制 | 代码块悬停 ⧉、`y` 引用选区、行号点击（日志/源码/diff） | 剪贴板 + toast |
+| 复制路径 / 打开所在目录 | **右键点标签**（VS Code 同位置同名字） | 绝对路径进剪贴板（正斜杠）；`explorer /select,` 打开并选中文件；仓库标签指向仓库本身 |
+| 快速打开任意路径 | `Ctrl+P` 粘一条完整路径 | 扫描根之外/深于扫描深度/不索引的类型都能开；引号与行尾空格剥掉，目录→里面最新的报告；查找栏聚焦时也能按 `Ctrl+P` |
 | 单实例 | 再开 `mdv x.md` | 转发到已开窗口，61ms |
 
 ---
@@ -110,7 +125,7 @@ v0.3.0 的另一半（diff 变成标签）在当时那个提交里验证过：`m
 | # | 缺口 | 成本 | 备注 |
 |---|---|---|---|
 | 1 | **分屏** | 1 天+ | 报告 + diff 并排。**施工图在上面**，用户要求单独发一版（v0.4.0） |
-| 5 | 打开文件对话框 | 1 小时 | 无命令行时的入口（拖放已经覆盖大半） |
+| 5 | 打开文件对话框 | 1 小时 | 无命令行时的入口。**大半已被"粘完整路径"覆盖**：对话框现在只剩"不记得路径、要在树里点"这一种场景 |
 | 7 | KaTeX 公式 | 半天 | 同 mermaid 路子 vendor 一个 gz |
 | 8 | `@file:line` 引用可点击 | 半天 | 前置的"读任意源文件"**已完成**；剩下把渲染出来的引用变成可点跳转 |
 | 9 | 跨文件全文搜索 | 1 天 | 在收件箱里找"哪份报告提到 retry" |
@@ -120,6 +135,8 @@ v0.3.0 的另一半（diff 变成标签）在当时那个提交里验证过：`m
 日志里的脚本报错/错误堆栈/assert 识别。
 
 已完成（v0.3.0）：源码阅读（行号引用、语法着色、实时刷新、头部截断）、diff 变成标签。
+
+已完成（未发布）：右键标签的「复制路径 / 打开所在目录」（VS Code 的手势和位置）、`Ctrl+P` 接受任意完整路径。
 
 **不建议做**：编辑器、diff 编辑/暂存、日志查询语言、聚合、云同步、协作批注。
 
@@ -235,6 +252,15 @@ v0.3.0 的另一半（diff 变成标签）在当时那个提交里验证过：`m
 16. **行号即引用**：`code`/`plain` 的行号 `<a class="dno plno">` 点一下就复制
     `@<docPath>:<line>`（`docPath` 是当前标签的路径）；diff 的行号仍从 `tr.dataset.file`
     取仓库相对路径。两者共用 `.dno` 的点击处理，靠有没有 `tr` 区分。
+17. **右键标签就是 VS Code 的手势**：用户明确要求"操作尽量跟 vscode 一致"，所以「复制路径 /
+    打开所在目录」放在**标签右键菜单**里。别再把它做成面包屑按钮或另造快捷键；菜单项名字也照
+    VS Code（英文 `Copy Path` / `Reveal in File Explorer`）。菜单作用于**右键的那个标签**而不是
+    当前标签，id 找不到时**什么都不做**、不回落当前标签（对错文件下手比没反应更糟）。
+    标签上的 `contextmenu` 才 `preventDefault`，正文里的右键仍保留 WebView2 的复制/粘贴菜单。
+18. **"哪些路径能开"只有一份定义**：`mdv-core::inbox::is_displayable`，拖放和快速打开都用它；
+    `newest_markdown`（目录→最新报告）也在 core，`resolve_query_path(query, base)` 是"快速打开
+    的一条查询当路径解"的唯一入口，带单测。路径行永远排在列表第一，`same_file`（canonicalize）
+    负责去重，所以同一个文件不会开成两个标签——绝对路径来自粘贴，相对路径来自扫描目录。
 
 ---
 
@@ -242,7 +268,7 @@ v0.3.0 的另一半（diff 变成标签）在当时那个提交里验证过：`m
 
 ```powershell
 $env:PATH = "$env:USERPROFILE\.cargo\bin;$env:PATH"   # cargo 不在默认 PATH
-cargo test                        # 期望 121 通过（91 + 30）
+cargo test                        # 期望 127 通过（93 + 34）
 node --check web/app.js
 node --check web/i18n.js
 node --check web/theme.js
@@ -288,6 +314,18 @@ cargo build --release             # 同时验证 rc.exe 图标生成
 - **PowerShell 里别对"字符串数组"直接索引**：`$pair[0]` 在 `$pair` 是 **string** 时拿到的是
   单个字符，`$text.Replace('c','a')` 会把整份文档的 c 换成 a（AGENTS.md 就被这样毁过一次，
   靠 `git checkout --` 救回来）。批量改文档用编辑器，或先 `if ($pair -is [array])` 判断。
+- **`$pid` 是只读自动变量**：P/Invoke 里写 `[uint32]$pid = 0` 会抛
+  "Cannot overwrite variable PID"；换个名字（本仓库脚本里用 `$owner`）。
+- **SetCursorPos 不产生输入消息**：只设光标位置再 `mouse_event` 点击，Chrome/WebView2 仍按
+  自己记的旧位置命中，点击会"随机失灵"。必须先 `SetCursorPos` 再发一次**相对移动**
+  （`mouse_event(MOUSEEVENTF_MOVE, 1, 0, ...)`）让页面收到 mousemove，然后按下/抬起。
+- **右键会弹出 WebView2 自带的菜单**（正文区域；标签上已被 `preventDefault` 挡掉）：自动化点错
+  位置很容易点到里面的"另存为"，弹出**模态**对话框，之后所有点击都发给它、mdv 看起来"完全
+  没反应"（PrintWindow 照旧输出旧画面）。用 `EnumWindows` 找标题含"另存为"的窗口发 `WM_CLOSE`
+  即可；排查 GUI 自动化失败时**先查有没有这层模态窗口**。
+- **PowerShell 5.1 的 `Set-Content -Encoding utf8` 会写 BOM**：用它写提交信息文件，`git commit -F`
+  的标题第一个字符就变成 U+FEFF。用
+  `[System.IO.File]::WriteAllText($p, $s, (New-Object System.Text.UTF8Encoding($false)))`。
 - **本轮还踩过**：`git add -A` 把临时提交信息文件一起加进了提交（本地仓库没有 gitignore 它），
   所以提交信息文件写到 `%TEMP%`，或者 `git add <具体文件>`。
 - **DSH 文件沙箱下 WebView2 起不来**：进程秒退，stderr 是 `WebView2 error HRESULT(0x8000FFFF)`。

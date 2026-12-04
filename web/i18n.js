@@ -21,7 +21,7 @@
 
       "jump.suffix": "条更新",
 
-      "quick.placeholder": "输入文件名或路径筛选…（↑↓ 选择，Enter 打开，Esc 关闭）",
+      "quick.placeholder": "输入文件名、路径，或直接粘贴完整路径…（↑↓ 选择，Enter 打开，Esc 关闭）",
       "quick.noMatch": "没有匹配的文件",
 
       "inbox.empty": "（这个目录里还没有 .md）",
@@ -90,7 +90,7 @@
 
       "jump.suffix": "updates",
 
-      "quick.placeholder": "Filter by file name or path… (↑↓ to select, Enter to open, Esc to close)",
+      "quick.placeholder": "Filter by name or path, or paste a full path… (↑↓ to select, Enter to open, Esc to close)",
       "quick.noMatch": "No matching files",
 
       "inbox.empty": "(no .md files in this directory yet)",

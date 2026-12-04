@@ -74,6 +74,8 @@ mdv                                # open the newest .md in the current director
 
 **Quick open** (`Ctrl+P`) filters everything under the scan root by file name or path. Logs, plain text and source files are in the same list as the reports: the `.log` and the `.rs` behind the report you are reading are one keystroke away.
 
+**Paste a complete path** into quick open and Enter opens it, wherever it points: a file outside the scan root, deeper than the scan depth, or of a kind the scan does not index. That row sits first, so Enter hits it; the quotes Explorer's *Copy as path* adds and the trailing space a terminal copy leaves behind are stripped, `./` and `../` are folded away, and a folder resolves to its newest report -- the same rule a dropped folder follows. A path this window cannot render (an image, an archive) is not offered, so pasting one says "no match" rather than showing mojibake. `Ctrl+P` also opens from the find bar, so a file is reachable from wherever you are.
+
 **Drag a file onto the window** to open it as a tab, or a folder to open the newest report inside it. A drop is only accepted for files this window can render (Markdown, logs, plain text, source code, folders); dropping an image or an archive is ignored rather than shown as mojibake.
 
 **Right-click a tab** for the two things you need to hand a file to someone else, in the place VS Code puts them: *Copy Path* puts the file's absolute path on the clipboard, and *Reveal in File Explorer* opens its folder with the file selected, ready to attach to a chat. The path is in the same forward-slash form an `@path:line` reference uses, so it pastes into a chat, an explorer address bar or a terminal unchanged. Both act on the tab you right-clicked rather than on the one you are reading, so a background file can be shared without switching to it; a repository view copies and reveals the repository itself.
@@ -228,6 +230,6 @@ $env:MDV_PORT_FILE = "C:\tmp\mdv-port.txt"   # override the single-instance port
 ## Verifying
 
 ```powershell
-cargo test                                                  # 121 unit tests (91 core + 30 app)
+cargo test                                                  # 127 unit tests (93 core + 34 app)
 powershell -ExecutionPolicy Bypass -File scripts\live-test.ps1   # real streaming acceptance run
 ```

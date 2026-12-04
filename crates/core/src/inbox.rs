@@ -133,6 +133,82 @@ pub fn is_markdown(p: &Path) -> bool {
     )
 }
 
+/// Everything this window can show: a report, or one of the line-oriented kinds
+/// (a log, plain text, source code).
+///
+/// Every entry point that takes a path -- a drop, a path typed into quick open --
+/// asks the same question, and the answer must not drift between them: a file one
+/// entrance refuses and another renders as mojibake is a bug either way.
+pub fn is_displayable(p: &Path) -> bool {
+    is_markdown(p) || crate::plain::is_plain_path(p) || crate::code::is_code_path(p)
+}
+
+/// The most recently modified report directly inside `dir`.
+///
+/// A bare `mdv`, a dropped folder and a folder path typed into quick open all mean
+/// the same thing: open the newest report in there.
+pub fn newest_markdown(dir: &Path) -> Option<PathBuf> {
+    let mut best: Option<(std::time::SystemTime, PathBuf)> = None;
+
+    for entry in std::fs::read_dir(dir).ok()?.flatten() {
+        let path = entry.path();
+        if !path.is_file() || !is_markdown(&path) {
+            continue;
+        }
+        let mtime = entry
+            .metadata()
+            .and_then(|m| m.modified())
+            .unwrap_or(std::time::SystemTime::UNIX_EPOCH);
+        if best.as_ref().map(|(t, _)| mtime > *t).unwrap_or(true) {
+            best = Some((mtime, path));
+        }
+    }
+
+    best.map(|(_, p)| p)
+}
+
+/// Read a quick-open query as a path instead of as a filter.
+///
+/// The picker only ever knows what the scan found: a file outside the scan root, one
+/// deeper than the scan depth, or one of a kind the scan does not index is invisible
+/// to it. A complete path skips the catalog entirely and is resolved against the
+/// file system, which is the only way to reach `D:\someone-else\report.md` from a
+/// window rooted somewhere else.
+///
+/// A folder resolves to its newest report (the rule a dropped folder follows), and
+/// only a file this window can render resolves at all -- a typed `shot.png` is not
+/// "no such file", it is a file quick open has no business offering.
+///
+/// `base` is what a relative path is resolved against: the working directory for an
+/// interactive query. It is a parameter so the tests need no `chdir`.
+pub fn resolve_query_path(query: &str, base: &Path) -> Option<PathBuf> {
+    // Explorer's "Copy as path" surrounds the path with quotes, and a copy out of a
+    // terminal often carries a trailing space or newline. Both are exactly what a
+    // paste into the box looks like, so they are stripped before anything resolves.
+    let q = query.trim().trim_matches('"').trim();
+    if q.is_empty() {
+        return None;
+    }
+
+    let raw = Path::new(q);
+    let joined = if raw.is_absolute() {
+        raw.to_path_buf()
+    } else {
+        base.join(raw)
+    };
+    // `absolute` folds away `.` and `..` without touching the file system, so the tab
+    // that opens later shows the path the user meant rather than the one they typed.
+    let full = std::path::absolute(&joined).unwrap_or(joined);
+
+    if full.is_file() {
+        return is_displayable(&full).then_some(full);
+    }
+    if full.is_dir() {
+        return newest_markdown(&full);
+    }
+    None
+}
+
 /// One report in the inbox.
 #[derive(Debug, Clone)]
 pub struct Entry {
@@ -267,6 +343,106 @@ mod tests {
     fn match_returns_nothing_when_absent() {
         let files = vec![PathBuf::from("a.md")];
         assert!(match_paths(&files, "zzz", 10).is_empty());
+    }
+
+    /// A scratch directory inside the workspace: the system temp directory is not
+    /// writable in every sandbox this project is developed in.
+    fn scratch(name: &str) -> PathBuf {
+        let dir = std::env::current_dir()
+            .unwrap()
+            .join(format!("mdv-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn a_complete_path_resolves_a_file_the_scan_never_saw() {
+        let root = scratch("quickpath-files");
+        std::fs::create_dir_all(root.join("a/b/c/d/e")).unwrap();
+        // Deeper than the scan depth, so quick open's catalog cannot contain it
+        let deep = root.join("a/b/c/d/e/report.md");
+        std::fs::write(&deep, "# deep\n").unwrap();
+        std::fs::write(root.join("run.log"), "INFO ok\n").unwrap();
+        std::fs::write(root.join("main.rs"), "fn main() {}\n").unwrap();
+        std::fs::write(root.join("shot.png"), [0x89u8, b'P', b'N', b'G']).unwrap();
+
+        // Absolute, as Explorer's "Copy as path" hands it over
+        let quoted = format!("\"{}\"", deep.display());
+        assert_eq!(resolve_query_path(&quoted, &root), Some(deep.clone()));
+        // ...and with the trailing space a terminal copy leaves behind
+        assert_eq!(
+            resolve_query_path(&format!("  {} ", deep.display()), &root),
+            Some(deep.clone())
+        );
+        // Relative to the base directory, like the command line
+        assert_eq!(
+            resolve_query_path("a/b/c/d/e/report.md", &root),
+            Some(deep.clone())
+        );
+        // `..` folds away instead of being carried into the tab's path
+        assert_eq!(
+            resolve_query_path("a/b/../b/c/d/e/report.md", &root),
+            Some(deep.clone())
+        );
+
+        // Logs and source files are paths this window renders too
+        assert_eq!(
+            resolve_query_path("run.log", &root),
+            Some(root.join("run.log"))
+        );
+        assert_eq!(
+            resolve_query_path("main.rs", &root),
+            Some(root.join("main.rs"))
+        );
+
+        // An image is a real file quick open must not pretend it can show
+        assert_eq!(resolve_query_path("shot.png", &root), None);
+        assert!(!is_displayable(Path::new("shot.png")));
+        assert!(is_displayable(Path::new("report.md")));
+
+        // A filter, an empty box and a stale path are all "nothing to resolve"
+        assert_eq!(resolve_query_path("report", &root), None);
+        assert_eq!(resolve_query_path("missing.md", &root), None);
+        assert_eq!(resolve_query_path("", &root), None);
+        assert_eq!(resolve_query_path("  \"\"  ", &root), None);
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_folder_path_resolves_to_its_newest_report() {
+        use std::time::{Duration, SystemTime};
+
+        let root = scratch("quickpath-dir");
+        std::fs::create_dir_all(root.join("reports/old")).unwrap();
+        std::fs::write(root.join("reports/old.md"), "# old\n").unwrap();
+        std::fs::write(root.join("reports/new.md"), "# new\n").unwrap();
+        // Subdirectories are not "inside" for this purpose, same as `mdv <folder>`
+        std::fs::write(root.join("reports/old/deep.md"), "# deep\n").unwrap();
+
+        let now = SystemTime::now();
+        let touch = |name: &str, ago: u64| {
+            let file = std::fs::OpenOptions::new()
+                .write(true)
+                .open(root.join(name))
+                .unwrap();
+            file.set_modified(now - Duration::from_secs(ago)).unwrap();
+        };
+        touch("reports/old.md", 600);
+        touch("reports/new.md", 5);
+
+        assert_eq!(
+            resolve_query_path("reports", &root),
+            Some(root.join("reports/new.md"))
+        );
+
+        // A folder with no report in it has nothing to open
+        std::fs::create_dir_all(root.join("logs")).unwrap();
+        std::fs::write(root.join("logs/run.log"), "INFO ok\n").unwrap();
+        assert_eq!(resolve_query_path("logs", &root), None);
+
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

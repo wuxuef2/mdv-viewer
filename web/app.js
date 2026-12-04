@@ -1428,6 +1428,12 @@
       if (e.key === "Enter") {
         e.preventDefault();
         stepFind(e.shiftKey ? -1 : 1);
+      } else if ((e.ctrlKey || e.metaKey) && (e.key === "p" || e.key === "P")) {
+        // Ctrl+P works from here too: opening a file is not something you stop
+        // wanting because the find box had focus.
+        e.preventDefault();
+        closeFind();
+        openQuick();
       } else if (e.key === "Escape") {
         e.preventDefault();
         closeFind();

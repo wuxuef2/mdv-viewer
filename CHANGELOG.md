@@ -9,6 +9,11 @@
 - Right-clicking a **tab** offers the two entries VS Code puts there: **Copy Path** and **Reveal in File Explorer**. The path goes out in the forward-slash form an `@path:line` reference uses, so it pastes into a chat, an explorer address bar or a terminal unchanged; revealing selects the file in its folder, which is where it gets attached to a chat. Both act on the tab that was right-clicked rather than on the active one, so a background file can be shared without switching to it; a repository view copies and reveals the repository itself.
 - The menu takes the same keys as a desktop menu: arrows move, Enter runs, Escape leaves, and any other key dismisses it and is left to the page.
 
+### Quick open takes any path
+
+- **Paste a complete path** into `Ctrl+P` and Enter opens it, wherever it points: a file outside the scan root, one deeper than the scan depth, or a kind the scan does not index. The row sits first in the list, so it is what Enter hits. The quotes Explorer's *Copy as path* adds and the trailing space a terminal copy leaves behind are stripped, `./` and `../` are folded away, and a folder resolves to its newest report -- the same rule a dropped folder follows. A path this window cannot render is not offered, so a pasted `.png` is "no match" rather than mojibake.
+- `Ctrl+P` now also works while the find bar has focus, so a file is one keystroke away from wherever you are.
+
 ## v0.3.0 — read the code, not just the report
 
 Everything since v0.2.0. Two things change: any source file can be opened and read as a tab, and the repository view becomes a tab like the reports -- the first step of the split view.

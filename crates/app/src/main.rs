@@ -193,7 +193,7 @@ impl App {
 
     /// Open a report, or focus it if already open. Returns whether a tab was created.
     fn open(&mut self, path: PathBuf) -> bool {
-        if let Some(idx) = self.tabs.iter().position(|t| t.path() == path) {
+        if let Some(idx) = self.tabs.iter().position(|t| same_file(t.path(), &path)) {
             self.active = idx;
             return false;
         }
@@ -266,7 +266,7 @@ impl App {
     /// is skipped rather than making the whole keypress fail.
     fn reopen(&mut self) -> Option<PathBuf> {
         while let Some(path) = self.closed.pop() {
-            if !path.is_file() || self.tabs.iter().any(|t| t.path() == path) {
+            if !path.is_file() || self.tabs.iter().any(|t| same_file(t.path(), &path)) {
                 continue;
             }
             if self.open(path.clone()) {
@@ -720,17 +720,25 @@ fn main() -> Result<()> {
                             .get("query")
                             .and_then(|v| v.as_str())
                             .unwrap_or_default();
-                        let hits = inbox::match_paths(&app.catalog, q, 40);
-                        let items: Vec<serde_json::Value> = hits
-                            .iter()
-                            .map(|p| {
-                                serde_json::json!({
-                                    "path": display_path(p),
-                                    "name": p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default(),
-                                    "dir": display_path(p.parent().unwrap_or(&app.root)),
-                                })
-                            })
-                            .collect();
+
+                        // A pasted path is a stronger request than any fuzzy hit, and it
+                        // is the one row that can reach a file the scan never saw: outside
+                        // the root, deeper than the scan depth, of a kind it does not
+                        // index. It sits first, so Enter opens it without moving anything.
+                        let typed = inbox::resolve_query_path(q, &working_dir());
+
+                        let mut items: Vec<serde_json::Value> = Vec::new();
+                        if let Some(path) = &typed {
+                            items.push(quick_item(path));
+                        }
+                        for path in inbox::match_paths(&app.catalog, q, 40) {
+                            // The same file must not be listed twice: the typed path is
+                            // absolute, the catalog kept it relative to the scan root.
+                            if typed.as_ref().map(|t| same_file(t, path)).unwrap_or(false) {
+                                continue;
+                            }
+                            items.push(quick_item(path));
+                        }
                         push(
                             &webview,
                             &format!("window.mdv.quick({})", js_of(&items)),
@@ -1097,6 +1105,44 @@ fn absolute_path(p: &Path) -> PathBuf {
     std::path::absolute(p).unwrap_or_else(|_| p.to_path_buf())
 }
 
+/// Do two paths name the same file?
+///
+/// A path typed into quick open is absolute, while the catalog keeps the relative
+/// path the scan built, so a plain `==` would open one file as two tabs. Comparing
+/// the canonical forms settles it; a path that cannot be canonicalised (it does not
+/// exist) is only equal to the very same string.
+fn same_file(a: &Path, b: &Path) -> bool {
+    if a == b {
+        return true;
+    }
+    match (std::fs::canonicalize(a), std::fs::canonicalize(b)) {
+        (Ok(x), Ok(y)) => x == y,
+        _ => false,
+    }
+}
+
+/// One row of the quick-open list: the path to open and the two labels to show.
+///
+/// Shared by the catalog hits and the typed-path row, so a path from either source
+/// reads the same way -- an absolute parent directory is what tells you that row came
+/// from outside the tree you are browsing.
+fn quick_item(path: &Path) -> serde_json::Value {
+    serde_json::json!({
+        "path": display_path(path),
+        "name": path
+            .file_name()
+            .map(|n| n.to_string_lossy().to_string())
+            .unwrap_or_default(),
+        "dir": path.parent().map(display_path).unwrap_or_default(),
+    })
+}
+
+/// What a relative path typed into quick open is relative to: the working directory,
+/// because that is what `mdv some/file.md` on the command line would mean.
+fn working_dir() -> PathBuf {
+    std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."))
+}
+
 /// The tab an IPC command means: the one it names, or the active one when it names
 /// none.
 ///
@@ -1225,13 +1271,13 @@ fn resolve_target(args: &[PathBuf]) -> Option<PathBuf> {
             if p.is_file() {
                 Some(p.clone())
             } else if p.is_dir() {
-                newest_markdown(p)
+                inbox::newest_markdown(p)
             } else {
                 eprintln!("no such path: {}", p.display());
                 None
             }
         }
-        None => newest_markdown(Path::new(".")),
+        None => inbox::newest_markdown(Path::new(".")),
     }
 }
 
@@ -1245,29 +1291,12 @@ fn is_text_file(path: &Path) -> bool {
 /// True for a path a drop may open: a readable file, or a folder whose newest
 /// report will be opened instead. Dropping something this window cannot display
 /// (`x.png`, `archive.zip`) is ignored rather than rendered as mojibake.
+///
+/// The same rule answers a path typed into quick open, which is why it now lives in
+/// `mdv-core`: two entrances that agree by construction beat two that agree by
+/// accident.
 fn is_droppable(path: &Path) -> bool {
-    path.is_dir() || inbox::is_markdown(path) || is_text_file(path)
-}
-
-/// The most recently modified Markdown in a directory, so a bare `mdv` opens the newest report.
-fn newest_markdown(dir: &Path) -> Option<PathBuf> {    let mut best: Option<(SystemTime, PathBuf)> = None;
-    let entries = std::fs::read_dir(dir).ok()?;
-
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if !path.is_file() || !inbox::is_markdown(&path) {
-            continue;
-        }
-        let mtime = entry
-            .metadata()
-            .and_then(|m| m.modified())
-            .unwrap_or(SystemTime::UNIX_EPOCH);
-        if best.as_ref().map(|(t, _)| mtime > *t).unwrap_or(true) {
-            best = Some((mtime, path));
-        }
-    }
-
-    best.map(|(_, p)| p)
+    path.is_dir() || inbox::is_displayable(path)
 }
 
 #[cfg(test)]
@@ -1287,6 +1316,25 @@ mod tests {
         assert!(!text.starts_with('.'), "{text} must not stay relative");
         assert!(text.ends_with("/reports/demo.md"), "{text} keeps its tail");
         assert!(Path::new(&text).is_absolute(), "{text} must be absolute");
+    }
+
+    #[test]
+    fn one_file_is_one_tab_however_its_path_is_spelled() {
+        let dir = std::env::current_dir()
+            .unwrap()
+            .join(format!("mdv-samefile-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("a.md"), "# a\n").unwrap();
+
+        let mut app = App::new(dir.clone(), Vec::new());
+        assert!(app.open(dir.join("a.md")), "the first open creates a tab");
+        // A path typed into quick open may be absolute while the catalog's is relative,
+        // or spell the same directory with a `.` in it. One file must stay one tab.
+        assert!(!app.open(dir.join(".").join("a.md")), "the same file must focus, not duplicate");
+        assert_eq!(app.tabs.len(), 1);
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// `/select,` and the path must be one argument, or explorer opens a default
