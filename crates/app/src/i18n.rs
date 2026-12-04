@@ -250,6 +250,8 @@ pub fn t(key: &str) -> &'static str {
     match (lang(), key) {
         (Lang::Zh, "toast.copied") => "已复制引用，粘回给 agent 即可",
         (Lang::En, "toast.copied") => "Quote copied - paste it back into your agent",
+        (Lang::Zh, "toast.pathCopied") => "已复制文件路径",
+        (Lang::En, "toast.pathCopied") => "File path copied",
         (Lang::Zh, "toast.copyFailed") => "复制失败（剪贴板不可用）",
         (Lang::En, "toast.copyFailed") => "Copy failed (clipboard unavailable)",
         (Lang::Zh, "toast.mermaidFailed") => "图表渲染器解压失败",
@@ -352,6 +354,7 @@ mod tests {
         let keys = [
             "toast.copied",
             "toast.copyFailed",
+            "toast.pathCopied",
             "toast.mermaidFailed",
             "toast.noClosedTab",
             "title.untitled",

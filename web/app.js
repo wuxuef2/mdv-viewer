@@ -647,6 +647,12 @@
       el.addEventListener("auxclick", (e) => {
         if (e.button === 1) post({ cmd: "close", id: t.id });
       });
+      // The right-click menu is where VS Code keeps these two, and keeping the same
+      // gesture is the whole reason there is no toolbar button for them.
+      el.addEventListener("contextmenu", (e) => {
+        e.preventDefault();
+        openTabMenu(e.clientX, e.clientY, t.id);
+      });
 
       frag.appendChild(el);
     }
@@ -667,6 +673,96 @@
     tabs = list || [];
     activeTab = next;
     renderTabs();
+  }
+
+  /* ==================== tab context menu ==================== */
+
+  // Right-clicking a tab offers what a reader needs to hand the file to someone else:
+  // its path on the clipboard, which is what a chat message needs. It acts on the tab
+  // that was right-clicked rather than on the active one, because copying the path of
+  // a file you are not reading is the normal reason to open this menu.
+  const TAB_MENU = [
+    { key: "tab.menu.copyPath", cmd: "copy-path" }
+  ];
+
+  let tabMenu = null; // { el, rows: [div], cmds: [command], tabId, sel }
+
+  function openTabMenu(x, y, tabId) {
+    closeTabMenu();
+
+    const el = document.createElement("div");
+    el.id = "tabmenu";
+    const rows = [];
+    const cmds = [];
+    TAB_MENU.forEach((spec) => {
+      const row = document.createElement("div");
+      row.className = "mi";
+      row.textContent = T(spec.key);
+      row.addEventListener("mouseenter", () => selectTabMenu(rows.indexOf(row)));
+      row.addEventListener("click", () => runTabMenu(rows.indexOf(row)));
+      el.appendChild(row);
+      rows.push(row);
+      cmds.push(spec.cmd);
+    });
+
+    document.body.appendChild(el);
+    // A tab at the right or bottom edge must not push the menu off the window
+    const box = el.getBoundingClientRect();
+    el.style.left = Math.max(4, Math.min(x, window.innerWidth - box.width - 6)) + "px";
+    el.style.top = Math.max(4, Math.min(y, window.innerHeight - box.height - 6)) + "px";
+
+    tabMenu = { el, rows, cmds, tabId, sel: 0 };
+    selectTabMenu(0);
+
+    document.addEventListener("mousedown", tabMenuOutside, true);
+    document.addEventListener("keydown", tabMenuKey, true);
+    window.addEventListener("scroll", closeTabMenu, true);
+    window.addEventListener("blur", closeTabMenu);
+  }
+
+  function closeTabMenu() {
+    if (!tabMenu) return;
+    tabMenu.el.remove();
+    tabMenu = null;
+    document.removeEventListener("mousedown", tabMenuOutside, true);
+    document.removeEventListener("keydown", tabMenuKey, true);
+    window.removeEventListener("scroll", closeTabMenu, true);
+    window.removeEventListener("blur", closeTabMenu);
+  }
+
+  function selectTabMenu(i) {
+    if (!tabMenu) return;
+    const n = tabMenu.rows.length;
+    tabMenu.sel = (i + n) % n;
+    tabMenu.rows.forEach((row, j) => row.classList.toggle("sel", j === tabMenu.sel));
+  }
+
+  function runTabMenu(i) {
+    if (!tabMenu) return;
+    const cmd = tabMenu.cmds[i];
+    const id = tabMenu.tabId;
+    closeTabMenu();
+    if (cmd) post({ cmd, id });
+  }
+
+  function tabMenuOutside(e) {
+    if (tabMenu && !tabMenu.el.contains(e.target)) closeTabMenu();
+  }
+
+  // Same keys VS Code's menu takes: arrows move, Enter runs, Escape leaves. Any other
+  // key closes the menu and is then left to the page, so typing still scrolls.
+  function tabMenuKey(e) {
+    if (!tabMenu) return;
+    if (e.key === "Escape") closeTabMenu();
+    else if (e.key === "ArrowDown") selectTabMenu(tabMenu.sel + 1);
+    else if (e.key === "ArrowUp") selectTabMenu(tabMenu.sel - 1);
+    else if (e.key === "Enter") runTabMenu(tabMenu.sel);
+    else {
+      closeTabMenu();
+      return;
+    }
+    e.preventDefault();
+    e.stopPropagation();
   }
 
   /* ==================== inbox ==================== */

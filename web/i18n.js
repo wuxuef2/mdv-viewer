@@ -31,6 +31,7 @@
 
       "tab.streaming": "正在写入",
       "tab.close": "关闭  Ctrl+W",
+      "tab.menu.copyPath": "复制路径",
 
       "toast.selectFirst": "先选中一段文字",
       "toast.selectionEmpty": "选区是空的",
@@ -98,6 +99,7 @@
 
       "tab.streaming": "still being written",
       "tab.close": "Close  Ctrl+W",
+      "tab.menu.copyPath": "Copy Path",
 
       "toast.selectFirst": "Select some text first",
       "toast.selectionEmpty": "The selection is empty",

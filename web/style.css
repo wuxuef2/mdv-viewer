@@ -975,6 +975,29 @@ pre.mermaid-failed { margin: 1.2em 0; }
 #quick-list li.sel { background: var(--bg-hover); }
 #quick-list .none { color: var(--fg-dim); padding: 10px 11px; font-size: 13px; }
 
+/* Tab context menu. Fixed, not absolute: the tab strip is its own scroll box, and a
+   menu inside it would be clipped to the strip's 36px height. */
+#tabmenu {
+  position: fixed;
+  z-index: 55;
+  min-width: 172px;
+  padding: 5px;
+  background: var(--bg-bar);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  box-shadow: 0 12px 36px rgba(0,0,0,.42);
+  font-size: 12.5px;
+  user-select: none;
+}
+#tabmenu .mi {
+  padding: 6px 11px;
+  border-radius: 5px;
+  color: var(--fg);
+  white-space: nowrap;
+  cursor: default;
+}
+#tabmenu .mi.sel { background: var(--bg-hover); color: var(--fg-strong); }
+
 ::selection { background: color-mix(in srgb, var(--link) 32%, transparent); }
 
 @media print {

@@ -2,6 +2,13 @@
 
 <p><b>English</b> · <a href="CHANGELOG.zh-CN.md">简体中文</a></p>
 
+## Unreleased
+
+### Copy a file's path
+
+- Right-clicking a **tab** offers **Copy Path**, the entry VS Code puts there: the file's absolute path goes to the clipboard in the forward-slash form an `@path:line` reference uses, so it pastes into a chat, an explorer address bar or a terminal unchanged. It acts on the tab that was right-clicked rather than on the active one, so a background file can be shared without switching to it; a repository view copies the repository itself.
+- The menu takes the keys a desktop menu takes: arrows move, Enter runs, Escape leaves, and any other key dismisses it and is left to the page.
+
 ## v0.3.0 — read the code, not just the report
 
 Everything since v0.2.0. Two things change: any source file can be opened and read as a tab, and the repository view becomes a tab like the reports -- the first step of the split view.

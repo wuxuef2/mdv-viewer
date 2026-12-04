@@ -76,6 +76,8 @@ mdv                                # open the newest .md in the current director
 
 **Drag a file onto the window** to open it as a tab, or a folder to open the newest report inside it. A drop is only accepted for files this window can render (Markdown, logs, plain text, source code, folders); dropping an image or an archive is ignored rather than shown as mojibake.
 
+**Right-click a tab** for *Copy Path*, in the place VS Code puts it: the file's absolute path goes to the clipboard, in the same forward-slash form an `@path:line` reference uses, so it pastes into a chat, an explorer address bar or a terminal unchanged. It acts on the tab you right-clicked rather than on the one you are reading, so a background file can be shared without switching to it; a repository view copies the repository itself. Keyboard: arrows move, Enter runs, Escape leaves.
+
 ### Find
 
 `Ctrl+F` (or `/`) opens a find bar. `Enter` / `Shift+Enter` step through the matches, `Esc` closes it.

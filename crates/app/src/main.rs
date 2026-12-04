@@ -863,6 +863,20 @@ fn main() -> Result<()> {
                         push(&webview, &format!("window.mdv.toast({})", js_string(msg)));
                     }
 
+                    // A path is the one reference that is not about a line: the same
+                    // forward-slash form every `@path:line` uses, so it pastes into a
+                    // chat, an explorer address bar or a terminal unchanged.
+                    Some("copy-path") => {
+                        let id = value.get("id").and_then(|v| v.as_u64());
+                        let Some(tab) = tab_for(&app, id) else { return };
+                        let text = display_path(&absolute_path(tab.path()));
+                        let msg = match clipboard.as_mut().map(|c| c.set_text(text)) {
+                            Some(Ok(())) => i18n::t("toast.pathCopied"),
+                            _ => i18n::t("toast.copyFailed"),
+                        };
+                        push(&webview, &format!("window.mdv.toast({})", js_string(msg)));
+                    }
+
                     Some("quote") => {
                         // Rust resolves the line numbers from its current document state,
                         // and the frontend only reports which block. Line numbers can never go stale.
@@ -1054,6 +1068,29 @@ fn display_path(p: &Path) -> String {
     p.display().to_string().replace('\\', "/")
 }
 
+/// The absolute form of a path.
+///
+/// A window started from a folder keeps its paths relative (`./report.md`) because
+/// that is what the scan and the command line produced. That form is fine for this
+/// process and useless to anything outside it -- a colleague, an explorer window --
+/// so anything that leaves the process goes through here first.
+fn absolute_path(p: &Path) -> PathBuf {
+    std::path::absolute(p).unwrap_or_else(|_| p.to_path_buf())
+}
+
+/// The tab an IPC command means: the one it names, or the active one when it names
+/// none.
+///
+/// A command naming a tab that has since closed resolves to nothing rather than
+/// falling back to the active tab: acting on the wrong file is worse than the
+/// keypress doing nothing.
+fn tab_for(app: &App, id: Option<u64>) -> Option<&Tab> {
+    match id {
+        Some(id) => app.index_of_id(id).and_then(|i| app.tabs.get(i)),
+        None => app.active_tab(),
+    }
+}
+
 fn rel_to(root: &Path, p: &Path) -> String {
     p.strip_prefix(root)
         .map(display_path)
@@ -1169,6 +1206,43 @@ mod tests {
     #[test]
     fn display_path_uses_forward_slashes() {
         assert_eq!(display_path(Path::new(r"C:\r\audit.md")), "C:/r/audit.md");
+    }
+
+    #[test]
+    fn a_copied_path_is_absolute_not_relative() {
+        // The window can hold `./reports/demo.md`; that is useless to whoever it is
+        // sent to, so the clipboard gets the absolute form instead.
+        let text = display_path(&absolute_path(Path::new("./reports/demo.md")));
+        assert!(!text.starts_with('.'), "{text} must not stay relative");
+        assert!(text.ends_with("/reports/demo.md"), "{text} keeps its tail");
+        assert!(Path::new(&text).is_absolute(), "{text} must be absolute");
+    }
+
+#[test]
+    fn a_command_can_name_the_tab_it_means() {
+        let dir = std::env::current_dir()
+            .unwrap()
+            .join(format!("mdv-tabfor-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("a.md"), "# a\n").unwrap();
+        std::fs::write(dir.join("b.md"), "# b\n").unwrap();
+
+        let mut app = App::new(dir.clone(), Vec::new());
+        assert!(app.open(dir.join("a.md")));
+        assert!(app.open(dir.join("b.md")));
+        let a_id = app.tabs[0].id;
+        let b_id = app.tabs[1].id;
+
+        // The menu acts on the tab that was right-clicked, not on the active one
+        assert_eq!(tab_for(&app, Some(a_id)).map(|t| t.id), Some(a_id));
+        assert_eq!(tab_for(&app, None).map(|t| t.id), Some(b_id), "no id means the active tab");
+
+        // A tab that closed meanwhile resolves to nothing, never to the active one
+        app.close(a_id);
+        assert!(tab_for(&app, Some(a_id)).is_none());
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
