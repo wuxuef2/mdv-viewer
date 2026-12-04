@@ -677,12 +677,14 @@
 
   /* ==================== tab context menu ==================== */
 
-  // Right-clicking a tab offers what a reader needs to hand the file to someone else:
-  // its path on the clipboard, or its folder in the file manager. Both act on the tab
-  // that was right-clicked rather than on the active one, because copying the path of
-  // a file you are not reading is the normal reason to open this menu.
+  // Right-clicking a tab offers what a reader needs to hand the file to someone else,
+  // in the order VS Code lists it: the absolute path, the path relative to the tree
+  // being read, and the folder in the file manager. All three act on the tab that was
+  // right-clicked rather than on the active one, because copying the path of a file
+  // you are not reading is the normal reason to open this menu.
   const TAB_MENU = [
     { key: "tab.menu.copyPath", cmd: "copy-path" },
+    { key: "tab.menu.copyRelative", cmd: "copy-relative" },
     { key: "tab.menu.reveal", cmd: "reveal" }
   ];
 

@@ -32,6 +32,7 @@
       "tab.streaming": "正在写入",
       "tab.close": "关闭  Ctrl+W",
       "tab.menu.copyPath": "复制路径",
+      "tab.menu.copyRelative": "复制相对路径",
       "tab.menu.reveal": "打开所在目录",
 
       "toast.selectFirst": "先选中一段文字",
@@ -101,6 +102,7 @@
       "tab.streaming": "still being written",
       "tab.close": "Close  Ctrl+W",
       "tab.menu.copyPath": "Copy Path",
+      "tab.menu.copyRelative": "Copy Relative Path",
       "tab.menu.reveal": "Reveal in File Explorer",
 
       "toast.selectFirst": "Select some text first",

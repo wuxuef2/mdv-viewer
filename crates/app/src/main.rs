@@ -864,11 +864,7 @@ fn main() -> Result<()> {
                             .and_then(|t| t.as_str())
                             .unwrap_or_default()
                             .to_string();
-                        let msg = match clipboard.as_mut().map(|c| c.set_text(text)) {
-                            Some(Ok(())) => i18n::t("toast.copied"),
-                            _ => i18n::t("toast.copyFailed"),
-                        };
-                        push(&webview, &format!("window.mdv.toast({})", js_string(msg)));
+                        copy_text(&mut clipboard, &webview, text, "toast.copied");
                     }
 
                     // A path is the one reference that is not about a line: the same
@@ -878,11 +874,17 @@ fn main() -> Result<()> {
                         let id = value.get("id").and_then(|v| v.as_u64());
                         let Some(tab) = tab_for(&app, id) else { return };
                         let text = display_path(&absolute_path(tab.path()));
-                        let msg = match clipboard.as_mut().map(|c| c.set_text(text)) {
-                            Some(Ok(())) => i18n::t("toast.pathCopied"),
-                            _ => i18n::t("toast.copyFailed"),
-                        };
-                        push(&webview, &format!("window.mdv.toast({})", js_string(msg)));
+                        copy_text(&mut clipboard, &webview, text, "toast.pathCopied");
+                    }
+
+                    // The form to use when the person you are sending it to has the
+                    // same tree checked out: the breadcrumb's own form, so both show
+                    // the same string.
+                    Some("copy-relative") => {
+                        let id = value.get("id").and_then(|v| v.as_u64());
+                        let Some(tab) = tab_for(&app, id) else { return };
+                        let text = relative_to_root(&app.root, tab.path());
+                        copy_text(&mut clipboard, &webview, text, "toast.pathCopied");
                     }
 
                     // Sharing usually ends with attaching the file to a chat, and
@@ -1023,7 +1025,7 @@ fn open_js(app: &App) -> String {
     // label ("working tree") and the absolute path underneath is the repository.
     let (path, rel) = match &t.content {
         TabContent::Diff(d) => (display_path(&d.repo), d.label.clone()),
-        _ => (display_path(t.path()), rel_to(&app.root, t.path())),
+        _ => (display_path(t.path()), relative_to_root(&app.root, t.path())),
     };
 
     let mut payload = serde_json::json!({
@@ -1208,10 +1210,43 @@ fn explorer_arg(path: &Path) -> std::ffi::OsString {
     arg
 }
 
-fn rel_to(root: &Path, p: &Path) -> String {
-    p.strip_prefix(root)
-        .map(display_path)
-        .unwrap_or_else(|_| display_path(p))
+/// A path the way this window says it: relative to the scan root when it is under
+/// it, absolute when it is not.
+///
+/// The breadcrumb and Copy Relative Path share this, so the menu hands over exactly
+/// the string on screen. Both sides are absolutised first: a bare launch keeps its
+/// root as `.` while a pasted path arrives absolute, and `strip_prefix` on two
+/// spellings of the same directory would silently answer with the absolute form.
+fn relative_to_root(root: &Path, p: &Path) -> String {
+    let root = absolute_path(root);
+    let path = absolute_path(p);
+
+    match path.strip_prefix(&root) {
+        Ok(rel) if !rel.as_os_str().is_empty() => display_path(rel),
+        // The root itself: a repository view rooted at the scan root, for instance
+        _ if path == root => String::from("."),
+        // Outside the root there is no useful relative form: a chain of `..` is not
+        // something the person receiving it can resolve, so the absolute path wins.
+        _ => display_path(&path),
+    }
+}
+
+/// Put `text` on the clipboard and report the outcome.
+///
+/// Every copy in the app goes through here: the clipboard can be held by another
+/// application and refuse the write, and one place to report that is one place to be
+/// right about it.
+fn copy_text(
+    clipboard: &mut Option<arboard::Clipboard>,
+    webview: &wry::WebView,
+    text: String,
+    copied_key: &str,
+) {
+    let msg = match clipboard.as_mut().map(|c| c.set_text(text)) {
+        Some(Ok(())) => i18n::t(copied_key),
+        _ => i18n::t("toast.copyFailed"),
+    };
+    push(webview, &format!("window.mdv.toast({})", js_string(msg)));
 }
 
 fn js_of<T: serde::Serialize>(v: &T) -> String {
@@ -1387,9 +1422,35 @@ mod tests {
     #[test]
     fn rel_path_strips_root() {
         let root = Path::new(r"C:\w\reports");
-        assert_eq!(rel_to(root, Path::new(r"C:\w\reports\a.md")), "a.md");
-        // Keep the absolute path when the file is outside the root
-        assert_eq!(rel_to(root, Path::new(r"D:\x.md")), "D:/x.md");
+        assert_eq!(
+            relative_to_root(root, Path::new(r"C:\w\reports\a.md")),
+            "a.md"
+        );
+        assert_eq!(
+            relative_to_root(root, Path::new(r"C:\w\reports\deep\a.md")),
+            "deep/a.md",
+            "subdirectories keep their slash form"
+        );
+        // Keep the absolute path when the file is outside the root: `..` chains are
+        // not something the person receiving the path could resolve
+        assert_eq!(relative_to_root(root, Path::new(r"D:\x.md")), "D:/x.md");
+        // The root itself has no relative form; a repository view rooted at the scan
+        // root copies "." rather than an empty string
+        assert_eq!(relative_to_root(root, root), ".");
+    }
+
+    #[test]
+    fn a_relative_path_survives_a_mismatched_root_spelling() {
+        // A bare launch keeps `.` as its root while a pasted path arrives absolute
+        let cwd = std::env::current_dir().unwrap();
+        assert_eq!(
+            relative_to_root(Path::new("."), &cwd.join("reports/a.md")),
+            "reports/a.md"
+        );
+        assert_eq!(
+            relative_to_root(&cwd.join("."), Path::new("./reports/a.md")),
+            "reports/a.md"
+        );
     }
 
     #[test]

@@ -78,7 +78,7 @@ mdv                                # open the newest .md in the current director
 
 **Drag a file onto the window** to open it as a tab, or a folder to open the newest report inside it. A drop is only accepted for files this window can render (Markdown, logs, plain text, source code, folders); dropping an image or an archive is ignored rather than shown as mojibake.
 
-**Right-click a tab** for the two things you need to hand a file to someone else, in the place VS Code puts them: *Copy Path* puts the file's absolute path on the clipboard, and *Reveal in File Explorer* opens its folder with the file selected, ready to attach to a chat. The path is in the same forward-slash form an `@path:line` reference uses, so it pastes into a chat, an explorer address bar or a terminal unchanged. Both act on the tab you right-clicked rather than on the one you are reading, so a background file can be shared without switching to it; a repository view copies and reveals the repository itself.
+**Right-click a tab** for what you need to hand a file to someone else, in the place VS Code puts it: *Copy Path* puts the file's absolute path on the clipboard, *Copy Relative Path* puts the path relative to the folder mdv is reading (the form the breadcrumb shows, and the one a colleague with the same tree can use), and *Reveal in File Explorer* opens its folder with the file selected, ready to attach to a chat. Paths come out in the same forward-slash form an `@path:line` reference uses, so they paste into a chat, an explorer address bar or a terminal unchanged. All three act on the tab you right-clicked rather than on the one you are reading, so a background file can be shared without switching to it; a repository view copies and reveals the repository itself, and a file outside the scanned folder gets its absolute path from *Copy Relative Path* too, since `..` chains are not something the receiver can resolve.
 
 ### Find
 
@@ -230,6 +230,6 @@ $env:MDV_PORT_FILE = "C:\tmp\mdv-port.txt"   # override the single-instance port
 ## Verifying
 
 ```powershell
-cargo test                                                  # 127 unit tests (93 core + 34 app)
+cargo test                                                  # 128 unit tests (93 core + 35 app)
 powershell -ExecutionPolicy Bypass -File scripts\live-test.ps1   # real streaming acceptance run
 ```
