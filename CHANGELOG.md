@@ -20,6 +20,13 @@
 - The first launch, and a remembered path that has since been deleted or renamed, fall back to that guess. An explicit argument wins, `--diff` on its own is still only the repository view, and a bare launch while a window is already open still just raises it.
 - It is stored as `"last"` in the same config file as the language and theme, so there is no new file to find or clean up, and a config from an older version keeps loading.
 
+### The sidebar is a file tree, and quick open searches it
+
+- The **inbox** is gone. The sidebar lists the root as a **file tree**: folders first, alphabetical, expandable to any depth, one directory read at a time, so browsing a repository costs nothing at startup. Source files and logs are rows like the reports, which is the point -- a .rs used to be invisible in the sidebar.
+- Reports changed since you last opened them still carry the **unread dot**, so "a new report arrived" survives the change; the tree re-lists itself after a debounced filesystem change, and the row of the document on screen is highlighted.
+- **Quick open is now the tree's search box**: a fuzzy subsequence match (`csplain` finds `crates/core/src/plain.rs`), with bonuses for word starts, consecutive runs and a hit inside the file name, and the matched characters highlighted so a surprising hit explains itself. Ranking is stable between keystrokes, and a pasted complete path still wins.
+
+
 ## v0.3.0 — read the code, not just the report
 
 Everything since v0.2.0. Two things change: any source file can be opened and read as a tab, and the repository view becomes a tab like the reports -- the first step of the split view.

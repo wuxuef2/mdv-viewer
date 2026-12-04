@@ -37,8 +37,7 @@ const PLAIN_LIMIT: usize = 2000;
 /// is much bigger than a directory of logs, and its own budget keeps it from
 /// pushing the reports out of the list.
 const CODE_LIMIT: usize = 3000;
-/// How many reports the inbox lists at most
-const INBOX_LIMIT: usize = 60;
+
 /// How many closed tabs Ctrl+Shift+T can walk back through
 const CLOSED_LIMIT: usize = 20;
 
@@ -50,7 +49,7 @@ enum UserEvent {
     Ipc(String),
     /// Another mdv process handed us its files (empty = just bring the window forward)
     OpenPaths(Vec<PathBuf>),
-    /// Something was added or removed in the tree (refresh the inbox)
+    /// Something was added or removed on disk (refresh the tree)
     DirChanged,
     /// A file is being dragged over the window (true) or has left it (false)
     DragHover(bool),
@@ -144,34 +143,31 @@ struct App {
     watched: HashSet<PathBuf>,
     /// Candidate list for quick open
     catalog: Vec<PathBuf>,
-    /// Scan root, used to display relative paths
+    /// How each catalog entry is shown in quick open, index for index. A second
+    /// vector rather than a struct because the label is display policy: the scan
+    /// produces paths, `relative_to_root` decides what they read like.
+    labels: Vec<String>,
+    /// Scan root: what the tree lists, and what relative paths are relative to
     root: PathBuf,
     /// Which version of each report was last displayed; newer means unread
     seen: HashMap<PathBuf, SystemTime>,
-    /// Inbox contents, newest first
-    entries: Vec<mdv_core::Entry>,
     /// Reports closed in this session, oldest first; Ctrl+Shift+T pops the newest
     closed: Vec<PathBuf>,
 }
 
 impl App {
-    fn new(root: PathBuf, catalog: Vec<PathBuf>) -> Self {
+    fn new(root: PathBuf, catalog: Vec<PathBuf>, labels: Vec<String>) -> Self {
         App {
             tabs: Vec::new(),
             active: 0,
             next_id: 1,
             watched: HashSet::new(),
             catalog,
+            labels,
             root,
             seen: HashMap::new(),
-            entries: Vec::new(),
             closed: Vec::new(),
         }
-    }
-
-    /// Rescan the tree and refresh the inbox.
-    fn refresh_inbox(&mut self) {
-        self.entries = mdv_core::entries(&self.root, SCAN_DEPTH, INBOX_LIMIT, &self.seen);
     }
 
     /// Record that this report has been seen.
@@ -396,7 +392,8 @@ fn main() -> Result<()> {
     };
     let catalog = inbox::scan_readable(&root, SCAN_DEPTH, budget);
 
-    let mut app = App::new(root, catalog);
+    let labels: Vec<String> = catalog.iter().map(|p| relative_to_root(&root, p)).collect();
+    let mut app = App::new(root, catalog, labels);
 
     // A repository view is a tab like any other: it can sit next to the report that
     // talks about the change, which is the whole point of the split view later.
@@ -518,15 +515,15 @@ fn main() -> Result<()> {
     let changed_proxy = event_loop.create_proxy();
 
     // A repository view watches the whole tree -- every extension matters there, a
-    // `.go` change is exactly what we want to notice. Otherwise the inbox only cares
-    // about the reports under the scan root.
+    // `.go` change is exactly what we want to notice. Otherwise the sidebar only cares
+    // about the displayable files under the scan root.
     if diff_repos.is_empty() {
         let dir_proxy = event_loop.create_proxy();
         let root = app.root.clone();
         if let Err(e) = mdv_core::watch::spawn_debounced_recursive(&root, move || {
             let _ = dir_proxy.send_event(UserEvent::DirChanged);
         }) {
-            eprintln!("inbox watch failed (quick open still works): {e}");
+            eprintln!("sidebar watch failed (the tree will not refresh itself): {e}");
         }
     } else {
         for repo in &diff_repos {
@@ -542,7 +539,6 @@ fn main() -> Result<()> {
             }
         }
     }
-    app.refresh_inbox();
 
     // Single-instance forwarding: later mdv processes hand their files to us. A
     // handed-over file is just another tab, even when a repository view is open.
@@ -564,13 +560,12 @@ fn main() -> Result<()> {
 
         // Every route that opens a file ends the same way: watch it, count it read,
         // then push the three things the frontend redraws. One place, so a new route
-        // cannot forget the inbox or the window title.
+        // cannot forget the tab strip or the window title. The tree needs no push: the
+        // frontend clears the row's unread dot when `open` tells it what is current.
         let reveal = |app: &mut App, path: &Path| {
             app.open(path.to_path_buf());
             spawn_watch(app, changed_proxy.clone(), path);
             app.mark_seen(path);
-            app.refresh_inbox();
-            push(&webview, &inbox_js(app));
             push(&webview, &state_js(app));
             push(&webview, &open_js(app));
             window.set_title(&window_title(app));
@@ -609,15 +604,14 @@ fn main() -> Result<()> {
                 if is_active {
                     app.mark_seen(&path);
                 }
-                app.refresh_inbox();
-                push(&webview, &inbox_js(&app));
+                push(&webview, TREE_STALE);
                 // The title may have changed (an agent edited the H1), so refresh the tab strip
                 push(&webview, &state_js(&app));
                 window.set_title(&window_title(&app));
             }
 
             Event::UserEvent(UserEvent::DirChanged) => {
-                // Repository changes and inbox changes arrive as the same event; do
+                // Repository changes and sidebar changes arrive as the same event; do
                 // both and let whichever has nothing to do be cheap.
                 //
                 // Every repository view refreshes, but only the visible one pushes a
@@ -641,8 +635,7 @@ fn main() -> Result<()> {
                     }
                 }
 
-                app.refresh_inbox();
-                push(&webview, &inbox_js(&app));
+                push(&webview, TREE_STALE);
             }
 
             Event::UserEvent(UserEvent::DragHover(on)) => {
@@ -681,8 +674,8 @@ fn main() -> Result<()> {
                         if let Some(hl) = web::highlight_js() {
                             push(&webview, hl);
                         }
-                        app.refresh_inbox();
-                        push(&webview, &inbox_js(&app));
+                        // The tree's first level, before anything else needs it
+                        push(&webview, &tree_js(&app, ""));
                         push(&webview, &state_js(&app));
                         push(&webview, &open_js(&app));
                         window.set_title(&window_title(&app));
@@ -701,8 +694,6 @@ fn main() -> Result<()> {
                             if let Some(p) = app.active_tab().map(|t| t.path().to_path_buf()) {
                                 app.mark_seen(&p);
                             }
-                            app.refresh_inbox();
-                            push(&webview, &inbox_js(&app));
                             push(&webview, &state_js(&app));
                             push(&webview, &open_js(&app));
                             window.set_title(&window_title(&app));
@@ -735,12 +726,16 @@ fn main() -> Result<()> {
                                 push(&webview, &patch_js(&p));
                             }
                         }
-                        app.refresh_inbox();
-                        push(&webview, &inbox_js(&app));
                     }
 
                     Some("resync") => {
                         push(&webview, &open_js(&app));
+                    }
+
+                    // One folder of the tree, the one the reader just expanded
+                    Some("children") => {
+                        let rel = value.get("rel").and_then(|v| v.as_str()).unwrap_or_default();
+                        push(&webview, &tree_js(&app, rel));
                     }
 
                     Some("quick") => {
@@ -757,15 +752,15 @@ fn main() -> Result<()> {
 
                         let mut items: Vec<serde_json::Value> = Vec::new();
                         if let Some(path) = &typed {
-                            items.push(quick_item(path));
+                            items.push(quick_item(&app.root, path, &[]));
                         }
-                        for path in inbox::match_paths(&app.catalog, q, 40) {
+                        for hit in inbox::match_paths(&app.catalog, &app.labels, q, 40) {
                             // The same file must not be listed twice: the typed path is
                             // absolute, the catalog kept it relative to the scan root.
-                            if typed.as_ref().map(|t| same_file(t, path)).unwrap_or(false) {
+                            if typed.as_ref().map(|t| same_file(t, hit.path)).unwrap_or(false) {
                                 continue;
                             }
-                            items.push(quick_item(path));
+                            items.push(quick_item(&app.root, hit.path, &hit.positions));
                         }
                         push(
                             &webview,
@@ -993,6 +988,13 @@ fn main() -> Result<()> {
 
 /* ---------------- messages to the frontend ---------------- */
 
+/// Ask the frontend to re-list the folders it has open.
+///
+/// The tree is loaded a directory at a time, so Rust knows which folders exist but
+/// not which ones the reader has expanded. Saying "something on disk changed" and
+/// letting the frontend re-request what it is showing keeps that state in one place.
+const TREE_STALE: &str = "window.mdv.treeStale()";
+
 fn push(webview: &wry::WebView, js: &str) {
     if let Err(e) = webview.evaluate_script(js) {
         eprintln!("evaluate_script failed: {e}");
@@ -1022,25 +1024,38 @@ fn state_js(app: &App) -> String {
     )
 }
 
-/// Inbox contents.
-fn inbox_js(app: &App) -> String {
-    let items: Vec<serde_json::Value> = app
-        .entries
+/// One level of the sidebar tree, for the folder the frontend asked about.
+///
+/// `rel` is that folder's path relative to the scan root (empty for the root itself)
+/// and doubles as the key the frontend expands on, so rows travel as relative
+/// strings: a file row still carries the path `open` needs, and the folder rows carry
+/// what the next `children` request needs.
+fn tree_js(app: &App, rel: &str) -> String {
+    let dir = if rel.is_empty() {
+        app.root.clone()
+    } else {
+        app.root.join(rel)
+    };
+
+    let nodes: Vec<serde_json::Value> = inbox::children(&dir, &app.seen)
         .iter()
-        .map(|e| {
+        .map(|node| {
+            let node_rel = if rel.is_empty() {
+                node.name.clone()
+            } else {
+                format!("{rel}/{}", node.name)
+            };
             serde_json::json!({
-                "path": display_path(&e.path),
-                "name": e.name,
-                "dir": e.dir,
-                "unread": e.unread,
-                "mtime": e.mtime
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .map(|d| d.as_secs())
-                    .unwrap_or(0),
+                "name": node.name,
+                "rel": node_rel,
+                "dir": node.is_dir,
+                "path": display_path(&node.path),
+                "unread": node.unread,
             })
         })
         .collect();
-    format!("window.mdv.inbox({})", js_of(&items))
+
+    format!("window.mdv.tree({}, {})", js_string(rel), js_of(&nodes))
 }
 
 /// Full contents of the active tab.
@@ -1151,19 +1166,47 @@ fn same_file(a: &Path, b: &Path) -> bool {
     }
 }
 
-/// One row of the quick-open list: the path to open and the two labels to show.
+/// One row of the quick-open list: what to open, the two labels to show, and where
+/// the query matched inside them.
 ///
 /// Shared by the catalog hits and the typed-path row, so a path from either source
 /// reads the same way -- an absolute parent directory is what tells you that row came
-/// from outside the tree you are browsing.
-fn quick_item(path: &Path) -> serde_json::Value {
+/// from outside the tree you are browsing. The label the matcher scored is
+/// `dir/name`, so the positions are split here rather than in the page: `dirPos`
+/// indexes the directory, `namePos` the file name, and the separator between them is
+/// dropped.
+fn quick_item(root: &Path, path: &Path, positions: &[usize]) -> serde_json::Value {
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_default();
+    let dir = path
+        .parent()
+        .map(|p| relative_to_root(root, p))
+        .filter(|d| !d.is_empty() && d != ".")
+        .unwrap_or_default();
+
+    let separator = usize::from(!dir.is_empty());
+    let name_start = dir.chars().count() + separator;
+    let mut dir_pos = Vec::new();
+    let mut name_pos = Vec::new();
+    for &at in positions {
+        if at < name_start {
+            // The last character before the name is the separator, when there is one
+            if at + separator < name_start {
+                dir_pos.push(at);
+            }
+        } else {
+            name_pos.push(at - name_start);
+        }
+    }
+
     serde_json::json!({
         "path": display_path(path),
-        "name": path
-            .file_name()
-            .map(|n| n.to_string_lossy().to_string())
-            .unwrap_or_default(),
-        "dir": path.parent().map(display_path).unwrap_or_default(),
+        "name": name,
+        "dir": dir,
+        "dirPos": dir_pos,
+        "namePos": name_pos,
     })
 }
 
@@ -1414,7 +1457,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("a.md"), "# a\n").unwrap();
 
-        let mut app = App::new(dir.clone(), Vec::new());
+        let mut app = App::new(dir.clone(), Vec::new(), Vec::new());
         assert!(app.open(dir.join("a.md")), "the first open creates a tab");
         // A path typed into quick open may be absolute while the catalog's is relative,
         // or spell the same directory with a `.` in it. One file must stay one tab.
@@ -1449,7 +1492,7 @@ mod tests {
         std::fs::write(dir.join("a.md"), "# a\n").unwrap();
         std::fs::write(dir.join("b.md"), "# b\n").unwrap();
 
-        let mut app = App::new(dir.clone(), Vec::new());
+        let mut app = App::new(dir.clone(), Vec::new(), Vec::new());
         assert!(app.open(dir.join("a.md")));
         assert!(app.open(dir.join("b.md")));
         let a_id = app.tabs[0].id;

@@ -1,8 +1,9 @@
-//! Directory scanning: find every file worth showing.
+//! Directory scanning: what the file tree lists and what quick open can find.
 //!
-//! The inbox lists reports only, but quick open also offers logs, plain text and
-//! source code, because those are opened from the same window and typing their
-//! path on the command line was the only way to reach them before.
+//! Two different questions with two different shapes. The tree lists one directory at
+//! a time, so it is exact and unbounded in depth. Quick open ranks a catalog collected
+//! at startup, so it is bounded (depth, budgets) but answers a keystroke instantly;
+//! pasting a complete path is the escape hatch for anything the scan never saw.
 
 use std::path::{Path, PathBuf};
 
@@ -32,19 +33,6 @@ pub struct Budget {
     pub markdown: usize,
     pub plain: usize,
     pub code: usize,
-}
-
-/// Collect Markdown files recursively.
-pub fn scan_markdown(root: &Path, max_depth: usize, max_files: usize) -> Vec<PathBuf> {
-    scan(
-        root,
-        max_depth,
-        Budget {
-            markdown: max_files,
-            plain: 0,
-            code: 0,
-        },
-    )
 }
 
 /// Collect everything this window can display: Markdown, plain text and source code.
@@ -209,97 +197,205 @@ pub fn resolve_query_path(query: &str, base: &Path) -> Option<PathBuf> {
     None
 }
 
-/// One report in the inbox.
+/// One row of the sidebar tree: a folder to expand, or a file to open.
 #[derive(Debug, Clone)]
-pub struct Entry {
-    pub path: PathBuf,
-    /// File name, extension included
+pub struct Node {
+    /// What the row says
     pub name: String,
-    /// Directory relative to the root, shown as a subtitle
-    pub dir: String,
-    pub mtime: std::time::SystemTime,
-    /// Changed since we last looked at it
+    /// What to open (a file) or to list (a folder)
+    pub path: PathBuf,
+    pub is_dir: bool,
+    /// A report that changed since it was last shown
     pub unread: bool,
 }
 
-/// Scan and order the inbox by modification time, newest first.
+/// List one directory for the tree: subfolders first, then the files this window can
+/// open, each alphabetical.
 ///
-/// `seen` records which version of each report was last displayed,
-/// so any file with a newer mtime gets an unread dot.
-pub fn entries(
-    root: &Path,
-    max_depth: usize,
-    limit: usize,
+/// One level at a time, deliberately. A tree built from the startup scan would be
+/// wrong the moment an agent writes a file, and making that scan deep enough for any
+/// repository would cost the startup time this window does not have to spend.
+///
+/// `seen` is what makes the unread dot mean "a report changed since you last looked
+/// at it": the flat inbox that used to carry that dot is gone, the signal is not.
+pub fn children(
+    dir: &Path,
     seen: &std::collections::HashMap<PathBuf, std::time::SystemTime>,
-) -> Vec<Entry> {
-    let files = scan_markdown(root, max_depth, limit.saturating_mul(8));
+) -> Vec<Node> {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return Vec::new();
+    };
 
-    let mut out: Vec<Entry> = files
-        .into_iter()
-        .filter_map(|path| {
-            let meta = std::fs::metadata(&path).ok()?;
-            let mtime = meta.modified().ok()?;
-            let seen_at = seen.get(&path).copied();
-            let name = path
-                .file_name()
-                .map(|n| n.to_string_lossy().to_string())
-                .unwrap_or_default();
-            let dir = path
-                .parent()
-                .and_then(|p| p.strip_prefix(root).ok())
-                .map(|p| p.display().to_string().replace('\\', "/"))
-                .unwrap_or_default();
+    let mut dirs: Vec<Node> = Vec::new();
+    let mut files: Vec<Node> = Vec::new();
 
-            Some(Entry {
-                unread: seen_at.map(|s| mtime > s).unwrap_or(true),
-                path,
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().to_string();
+        // Dot files and dot folders are configuration and VCS internals, not reading
+        if name.starts_with('.') {
+            continue;
+        }
+        let path = entry.path();
+
+        if path.is_dir() {
+            if SKIP_DIRS.contains(&name.as_str()) {
+                continue;
+            }
+            dirs.push(Node {
                 name,
-                dir,
-                mtime,
-            })
-        })
-        .collect();
+                path,
+                is_dir: true,
+                unread: false,
+            });
+            continue;
+        }
 
-    out.sort_by(|a, b| b.mtime.cmp(&a.mtime).then_with(|| a.name.cmp(&b.name)));
-    out.truncate(limit);
-    out
-}
-
-/// Quick-open matching: file-name hits rank above path-only hits.
-pub fn match_paths<'a>(files: &'a [PathBuf], query: &str, limit: usize) -> Vec<&'a PathBuf> {
-    let q = query.trim().to_lowercase();
-    if q.is_empty() {
-        return files.iter().take(limit).collect();
+        // Only what this window can display: a row that opens into mojibake is worse
+        // than no row
+        if !is_displayable(&path) {
+            continue;
+        }
+        let unread = is_markdown(&path)
+            && entry
+                .metadata()
+                .and_then(|m| m.modified())
+                .map(|mtime| seen.get(&path).map(|seen_at| mtime > *seen_at).unwrap_or(true))
+                .unwrap_or(false);
+        files.push(Node {
+            name,
+            path,
+            is_dir: false,
+            unread,
+        });
     }
 
-    let mut scored: Vec<(u8, usize, &PathBuf)> = files
-        .iter()
-        .filter_map(|p| {
-            let path = p.to_string_lossy().replace('\\', "/").to_lowercase();
-            let name = p
-                .file_name()
-                .map(|n| n.to_string_lossy().to_lowercase())
-                .unwrap_or_default();
-
-            if !path.contains(&q) {
-                return None;
-            }
-            // 0 = name starts with the query, 1 = name contains it, 2 = only the path contains it
-            let rank = if name.starts_with(&q) {
-                0
-            } else if name.contains(&q) {
-                1
-            } else {
-                2
-            };
-            Some((rank, path.len(), p))
-        })
-        .collect();
-
-    scored.sort_by_key(|(rank, len, _)| (*rank, *len));
-    scored.into_iter().take(limit).map(|(_, _, p)| p).collect()
+    // Folders first, then files, each by name -- the order every file tree uses
+    dirs.sort_by_cached_key(|n| n.name.to_lowercase());
+    files.sort_by_cached_key(|n| n.name.to_lowercase());
+    dirs.extend(files);
+    dirs
 }
 
+/// Is this character the start of a word inside a path?
+///
+/// The boundary a fuzzy match wants to land on: after a separator, not mid-word.
+fn is_boundary(c: char) -> bool {
+    matches!(c, '/' | '\\' | '_' | '-' | '.' | ' ')
+}
+
+/// Score one candidate against a query, the way the palette filters.
+///
+/// Subsequence semantics -- `csplain` matches `crates/core/src/plain.rs` -- with the
+/// bonuses a path search wants: a character at the start of a segment beats one in
+/// the middle of a word, a run of consecutive characters beats the same characters
+/// scattered, an exact-case match is worth a little more than a case-folded one, and
+/// a match that starts inside the file name beats one that lives in the folders.
+///
+/// Scanning left to right for each query character is enough here: the query is a few
+/// characters long, the candidates are paths, and the bonuses reward the positions a
+/// reader would have picked anyway. The returned positions are character indices into
+/// `candidate`, which is exactly what the palette highlights.
+pub fn fuzzy_score(query: &str, candidate: &str) -> Option<(i32, Vec<usize>)> {
+    let wanted: Vec<char> = query.chars().collect();
+    if wanted.is_empty() {
+        return Some((0, Vec::new()));
+    }
+    let chars: Vec<char> = candidate.chars().collect();
+    if chars.len() < wanted.len() {
+        return None;
+    }
+
+    let mut score = 0;
+    let mut positions: Vec<usize> = Vec::with_capacity(wanted.len());
+    let mut previous: Option<usize> = None;
+
+    for want in &wanted {
+        let from = previous.map(|p| p + 1).unwrap_or(0);
+        let at = (from..chars.len()).find(|&i| chars[i].eq_ignore_ascii_case(want))?;
+
+        score += 1;
+        if at == 0 || is_boundary(chars[at - 1]) {
+            score += 8;
+        }
+        if previous == Some(at.wrapping_sub(1)) {
+            score += 6;
+        }
+        if chars[at] == *want {
+            score += 1;
+        }
+        positions.push(at);
+        previous = Some(at);
+    }
+
+    // The file name is what a quick-open query is usually about, so a match that
+    // starts in it outranks one that only touches the folders above it.
+    let name_start = chars
+        .iter()
+        .rposition(|c| *c == '/')
+        .map(|i| i + 1)
+        .unwrap_or(0);
+    if positions[0] >= name_start {
+        score += 10;
+    }
+
+    Some((score, positions))
+}
+
+/// One ranked quick-open row.
+pub struct Hit<'a> {
+    pub path: &'a PathBuf,
+    pub score: i32,
+    /// Character indices into the label passed in for this file
+    pub positions: Vec<usize>,
+}
+
+/// Rank the catalog against a query and keep the best `limit`.
+///
+/// `labels[i]` is how `files[i]` is shown -- root-relative, forward slashes -- so the
+/// positions a hit carries index the very string the palette draws. An empty query
+/// keeps the catalog's own order (reports, then logs, then source), which is what a
+/// palette opened with no typing should show.
+pub fn match_paths<'a>(
+    files: &'a [PathBuf],
+    labels: &[String],
+    query: &str,
+    limit: usize,
+) -> Vec<Hit<'a>> {
+    let query = query.trim();
+    if query.is_empty() {
+        return files
+            .iter()
+            .take(limit)
+            .map(|path| Hit {
+                path,
+                score: 0,
+                positions: Vec::new(),
+            })
+            .collect();
+    }
+
+    let mut hits: Vec<(i32, usize, &'a PathBuf, Vec<usize>)> = Vec::new();
+    for (i, path) in files.iter().enumerate() {
+        let Some(label) = labels.get(i) else {
+            continue;
+        };
+        if let Some((score, positions)) = fuzzy_score(query, label) {
+            hits.push((score, label.chars().count(), path, positions));
+        }
+    }
+
+    // Score first, then the shorter label (a flatter tree), then the path itself so
+    // the order is stable between keystrokes
+    hits.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)).then_with(|| a.2.cmp(b.2)));
+    hits.into_iter()
+        .take(limit)
+        .map(|(score, _, path, positions)| Hit {
+            path,
+            score,
+            positions,
+        })
+        .collect()
+}
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -313,36 +409,113 @@ mod tests {
         assert!(!is_markdown(Path::new("md")));
     }
 
+    /// Build a catalog and its labels the way `main` does: labels are what the
+    /// palette draws, so hits can be checked against them directly.
+    fn catalog(paths: &[&str]) -> (Vec<PathBuf>, Vec<String>) {
+        let files: Vec<PathBuf> = paths.iter().map(PathBuf::from).collect();
+        let labels: Vec<String> = files
+            .iter()
+            .map(|p| p.to_string_lossy().replace('\\', "/"))
+            .collect();
+        (files, labels)
+    }
+
     #[test]
     fn match_prefers_basename_hits() {
-        let files = vec![
-            PathBuf::from("docs/notes/audit.md"),
-            PathBuf::from("reports/audit-2026.md"),
-            PathBuf::from("other.md"),
-        ];
-        let got = match_paths(&files, "audit", 10);
-        assert_eq!(got.len(), 2);
-        // Both hit the file name; the shorter path comes first
-        assert!(got[0].to_string_lossy().contains("audit"));
+        let (files, labels) = catalog(&[
+            "docs/notes/audit.md",
+            "reports/audit-2026.md",
+            "other.md",
+        ]);
+        let got = match_paths(&files, &labels, "audit", 10);
+        assert_eq!(got.len(), 2, "only the two files that mention audit");
+        assert!(
+            got[0].path.to_string_lossy().contains("audit"),
+            "the file name wins over a folder-only hit"
+        );
     }
 
     #[test]
     fn match_returns_all_when_query_empty() {
-        let files = vec![PathBuf::from("a.md"), PathBuf::from("b.md")];
-        assert_eq!(match_paths(&files, "", 10).len(), 2);
-        assert_eq!(match_paths(&files, "   ", 1).len(), 1);
+        let (files, labels) = catalog(&["a.md", "b.md"]);
+        assert_eq!(match_paths(&files, &labels, "", 10).len(), 2);
+        assert_eq!(match_paths(&files, &labels, "   ", 1).len(), 1);
     }
 
     #[test]
     fn match_is_case_insensitive() {
-        let files = vec![PathBuf::from("Reports/AUDIT.md")];
-        assert_eq!(match_paths(&files, "audit", 10).len(), 1);
+        let (files, labels) = catalog(&["Reports/AUDIT.md"]);
+        assert_eq!(match_paths(&files, &labels, "audit", 10).len(), 1);
     }
 
     #[test]
     fn match_returns_nothing_when_absent() {
-        let files = vec![PathBuf::from("a.md")];
-        assert!(match_paths(&files, "zzz", 10).is_empty());
+        let (files, labels) = catalog(&["a.md"]);
+        assert!(match_paths(&files, &labels, "zzz", 10).is_empty());
+    }
+
+    #[test]
+    fn a_fuzzy_query_matches_a_subsequence_and_says_where() {
+        // VS Code's quick open answers `csplain` with `crates/core/src/plain.rs`
+        let (score, positions) =
+            fuzzy_score("csplain", "crates/core/src/plain.rs").expect("a subsequence");
+        assert!(score > 0);
+        assert_eq!(positions.len(), 7, "one position per query character");
+        // The positions are what the palette highlights, so they must index the label
+        let label: Vec<char> = "crates/core/src/plain.rs".chars().collect();
+        let hit: String = positions.iter().map(|i| label[*i]).collect();
+        assert_eq!(hit.to_lowercase(), "csplain");
+    }
+
+    #[test]
+    fn a_word_start_beats_a_letter_in_the_middle_of_it() {
+        // `pl` at the start of `plain` outranks the same two letters inside `apple`
+        let (start, _) = fuzzy_score("pl", "src/plain.rs").unwrap();
+        let (middle, _) = fuzzy_score("pl", "src/apple.rs").unwrap();
+        assert!(start > middle, "{start} should beat {middle}");
+    }
+
+    #[test]
+    fn a_consecutive_run_beats_scattered_letters() {
+        let (scattered, _) = fuzzy_score("abc", "src/axbxc.rs").unwrap();
+        let (run, _) = fuzzy_score("abc", "src/abc.rs").unwrap();
+        assert!(run > scattered, "{run} should beat {scattered}");
+    }
+
+    #[test]
+    fn a_separated_initialism_still_matches() {
+        // `abc` should find `a-b-c` even though the letters are not adjacent: each one
+        // starts a word, which is exactly what the boundary bonus is for
+        let (initials, _) = fuzzy_score("abc", "src/a-b-c.rs").unwrap();
+        let (middles, _) = fuzzy_score("abc", "src/xabcx.rs").unwrap();
+        assert!(initials > middles, "{initials} should beat {middles}");
+    }
+
+    #[test]
+    fn a_file_name_hit_beats_a_folder_hit() {
+        let (in_name, _) = fuzzy_score("plain", "src/plain.rs").unwrap();
+        let (in_folder, _) = fuzzy_score("plain", "plain/src/main.rs").unwrap();
+        assert!(in_name > in_folder, "{in_name} should beat {in_folder}");
+    }
+
+    #[test]
+    fn fuzzy_positions_land_on_the_real_characters() {
+        let (_, positions) = fuzzy_score("ab", "src/ab.rs").unwrap();
+        assert_eq!(positions, vec![4, 5]);
+        assert!(fuzzy_score("ba", "src/ab.rs").is_none(), "order matters");
+        assert!(
+            fuzzy_score("abcd", "src/ab.rs").is_none(),
+            "missing characters"
+        );
+    }
+
+    #[test]
+    fn ranking_is_stable_between_keystrokes() {
+        let (files, labels) = catalog(&["b/report.md", "a/report.md"]);
+        let got = match_paths(&files, &labels, "report", 10);
+        assert_eq!(got.len(), 2);
+        // Same score and length: the path breaks the tie, so the list does not shuffle
+        assert!(got[0].path < got[1].path);
     }
 
     /// A scratch directory inside the workspace: the system temp directory is not
@@ -447,10 +620,7 @@ mod tests {
 
     #[test]
     fn scan_readable_adds_logs_and_code_without_crowding_out_reports() {
-        let root = std::env::current_dir()
-            .unwrap()
-            .join(format!("mdv-scan-test-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
+        let root = scratch("scan-test");
         std::fs::create_dir_all(root.join("logs")).unwrap();
         std::fs::create_dir_all(root.join("src")).unwrap();
 
@@ -460,11 +630,6 @@ mod tests {
         std::fs::write(root.join("src/main.rs"), "fn main() {}\n").unwrap();
         std::fs::write(root.join("Cargo.toml"), "[package]\n").unwrap();
         std::fs::write(root.join("shot.png"), [0x89u8, b'P', b'N', b'G']).unwrap();
-
-        // The inbox stays a list of reports: no logs, no source, no stray formats
-        let md = scan_markdown(&root, 3, 100);
-        assert_eq!(md.len(), 1, "only the .md counts for the inbox");
-        assert!(is_markdown(&md[0]));
 
         // Quick open gets all three kinds
         let every = Budget {
@@ -513,36 +678,50 @@ mod tests {
     }
 
     #[test]
-    fn entries_mark_unread_by_mtime_and_sort_newest_first() {
+    fn children_lists_folders_first_then_openable_files() {
         use std::collections::HashMap;
         use std::time::{Duration, SystemTime};
 
-        let root = std::env::current_dir()
-            .unwrap()
-            .join(format!("mdv-inbox-test-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
-        std::fs::create_dir_all(root.join("sub")).unwrap();
+        let root = scratch("tree-test");
+        std::fs::create_dir_all(root.join("zeta")).unwrap();
+        std::fs::create_dir_all(root.join("target")).unwrap(); // a build dir, skipped
+        std::fs::create_dir_all(root.join(".git")).unwrap();
+        std::fs::write(root.join("report.md"), "# report\n").unwrap();
+        std::fs::write(root.join("run.log"), "INFO ok\n").unwrap();
+        std::fs::write(root.join("main.rs"), "fn main() {}\n").unwrap();
+        std::fs::write(root.join("shot.png"), [0x89u8, b'P', b'N', b'G']).unwrap();
+        std::fs::write(root.join(".hidden.md"), "# hidden\n").unwrap();
+        std::fs::write(root.join("target/build.md"), "# build\n").unwrap();
+        std::fs::write(root.join("zeta/a.md"), "# a\n").unwrap();
 
-        std::fs::write(root.join("old.md"), "# old\n").unwrap();
-        std::fs::create_dir_all(&root).unwrap();
-        std::fs::write(root.join("sub/new.md"), "# new\n").unwrap();
-        std::fs::write(root.join("skip.txt"), "not markdown").unwrap();
-
-        // Make old.md look older so the ordering is deterministic
+        // Every report counts as read: `seen` is in the future
         let later = SystemTime::now() + Duration::from_secs(5);
-        // Put `seen` in the future so both files count as read
         let mut seen = HashMap::new();
-        seen.insert(root.join("sub/new.md"), later);
-        seen.insert(root.join("old.md"), later);
+        seen.insert(root.join("report.md"), later);
 
-        let got = entries(&root, 2, 10, &seen);
-        assert_eq!(got.len(), 2, "only .md counts; the .txt is ignored");
-        assert!(got.iter().all(|e| !e.unread), "seen newer than mtime means read");
-        assert!(got[0].mtime >= got[1].mtime, "ordered newest first");
+        let nodes = children(&root, &seen);
+        let names: Vec<&str> = nodes.iter().map(|n| n.name.as_str()).collect();
+        assert_eq!(
+            names,
+            vec!["zeta", "main.rs", "report.md", "run.log"],
+            "folders first, then files, each alphabetical; the image, the dotfile \
+             and the build directory are not rows"
+        );
+        assert!(nodes[0].is_dir, "zeta is a folder to expand");
+        assert!(!nodes[1].is_dir);
 
-        // Empty `seen` makes everything unread
-        let got = entries(&root, 2, 10, &HashMap::new());
-        assert!(got.iter().all(|e| e.unread));
+        // The unread dot: a report newer than the version last shown
+        let report = nodes.iter().find(|n| n.name == "report.md").unwrap();
+        assert!(!report.unread, "seen at or after its mtime means read");
+        let nodes = children(&root, &HashMap::new());
+        assert!(
+            nodes.iter().find(|n| n.name == "report.md").unwrap().unread,
+            "a report nobody has opened is unread"
+        );
+        assert!(
+            !nodes.iter().find(|n| n.name == "main.rs").unwrap().unread,
+            "only reports carry the dot; source is not a report"
+        );
 
         let _ = std::fs::remove_dir_all(&root);
     }

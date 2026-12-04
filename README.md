@@ -10,7 +10,7 @@
 
 You no longer write code by hand, but you still have to read everything your agent produces. mdv is the reading terminal for that job.
 
-![tabs, inbox and outline](docs/screenshot-tabs.png)
+![tabs, file tree and outline](docs/screenshot-tabs.png)
 
 ## What it solves
 
@@ -20,7 +20,7 @@ You no longer write code by hand, but you still have to read everything your age
 | The agent is writing; the page either freezes or jumps around | **Block-level and list-item-level incremental rendering + scroll anchoring**, so reading survives a live file |
 | Getting yanked away mid-read | Follows the tail only when you are near it; scroll up and it stops, showing just a "↓ N updates" pill |
 | A 3000-line report with no map | **Outline** sidebar, highlights the current section, click to jump |
-| A dozen reports a day, no idea which are new | **Inbox** sidebar, newest first, unread dots |
+| A dozen reports a day, scattered over folders | **File tree** sidebar: browse anything under the root, reports changed since you last looked marked unread |
 | Comparing several reports | **Tabs**, each remembering its own reading position |
 | Reports containing flowcharts | **mermaid rendered inline**, falling back to source on syntax errors |
 | "The report is ready" | `mdv report.md` lands in the **already-open window** (61ms), no new window |
@@ -72,7 +72,7 @@ mdv                                # open the newest .md in the current director
 
 **Single instance:** while mdv is running, `mdv other.md` does not open a new window. It adds the file to the existing window, switches to it and exits (61ms). That is exactly what an agent should call when it finishes a report.
 
-**With no arguments, `mdv` reopens where the last launch pointed**: the same file, or the same folder -- and a folder means its newest report, exactly as `mdv <folder>` does, with the inbox and quick open rooted there. So a run that ends in one directory and a session that starts in another still land in the same place. The first launch, and a remembered path that has since been deleted or renamed, fall back to the newest report in the current directory. An explicit argument always wins, `--diff` on its own still opens only the repository view, and a bare `mdv` while a window is already open just brings it forward.
+**With no arguments, `mdv` reopens where the last launch pointed**: the same file, or the same folder -- and a folder means its newest report, exactly as `mdv <folder>` does, with the file tree and quick open rooted there. So a run that ends in one directory and a session that starts in another still land in the same place. The first launch, and a remembered path that has since been deleted or renamed, fall back to the newest report in the current directory. An explicit argument always wins, `--diff` on its own still opens only the repository view, and a bare `mdv` while a window is already open just brings it forward.
 
 **Quick open** (`Ctrl+P`) filters everything under the scan root by file name or path. Logs, plain text and source files are in the same list as the reports: the `.log` and the `.rs` behind the report you are reading are one keystroke away.
 
@@ -114,7 +114,7 @@ mdv src\main.rs
 - **Read from the top**: a log's interesting end is its end, a source file's is its start, so an oversized file keeps its head and says how much was left out.
 - **No log semantics**: a line that says `Error` is not tinted as a failure, because in code it usually is not. Level colouring belongs to logs.
 
-Source files are in quick open (`Ctrl+P`) and can be dropped on the window. They have their own scan budget, so a large `src/` tree cannot push the reports out of the list, and they stay out of the inbox, which is still a list of reports.
+Source files are in the file tree, in quick open (`Ctrl+P`) and can be dropped on the window. Quick open keeps their scan budget separate, so a large `src/` tree cannot push the reports out of the list.
 
 There is no symbol outline or folding yet -- `Ctrl+F` is how you find a name in a long file. Colour comes from the vendored highlight.js and its 36 grammars (listed in `web/vendor/README.md`); a language it does not carry (PowerShell, Dart) still opens, numbered and flat.
 
@@ -189,7 +189,7 @@ crates/core/     pure logic, no UI dependencies, 91 unit tests
   watch.rs       notify plus a coalescing window (150ms quiet, 400ms cap)
   plain.rs       log / plain-text rows (levels, timestamps, error outline)
   code.rs        source files: numbered rows plus the grammar to colour them
-  inbox.rs       file inventory for the inbox (Markdown) and quick open (the rest)
+  inbox.rs       one directory at a time for the tree; the catalog and fuzzy ranking for quick open
 
 crates/app/      wry + tao shell, IPC, tab management, single-instance forwarding
   single.rs      hands files to the resident instance, then exits
@@ -232,6 +232,6 @@ $env:MDV_PORT_FILE = "C:\tmp\mdv-port.txt"   # override the single-instance port
 ## Verifying
 
 ```powershell
-cargo test                                                  # 130 unit tests (93 core + 37 app)
+cargo test                                                  # 137 unit tests (100 core + 37 app)
 powershell -ExecutionPolicy Bypass -File scripts\live-test.ps1   # real streaming acceptance run
 ```

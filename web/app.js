@@ -18,7 +18,7 @@
   const scroller = document.getElementById("scroller");
   const docEl = document.getElementById("doc");
   const tabstrip = document.getElementById("tabstrip");
-  const inboxEl = document.getElementById("inbox");
+  const treeEl = document.getElementById("tree");
   const outlineEl = document.getElementById("outline");
   const relpathEl = document.getElementById("relpath");
   const revEl = document.getElementById("rev");
@@ -768,70 +768,121 @@
     e.stopPropagation();
   }
 
-  /* ==================== inbox ==================== */
+  /* ==================== file tree ==================== */
 
-  let inboxItems = [];
+  // The sidebar is a file tree, one directory at a time: Rust lists a folder when it
+  // is expanded, so a repository is browsable to any depth without paying for a deep
+  // scan at startup. Expansion and the rows themselves live here, which is also why a
+  // refresh only has to ask for the folders this side has already opened.
+  const treeDirs = new Map(); // rel -> { loaded, expanded, nodes }
+  let treeCurrent = "";       // rel of the open document, for the highlight
 
-  function ageLabel(secs) {
-    if (!secs) return "";
-    const delta = Date.now() / 1000 - secs;
-    if (delta < 60) return T("inbox.justNow");
-    if (delta < 3600) return Math.floor(delta / 60) + "m";
-    if (delta < 86400) return Math.floor(delta / 3600) + "h";
-    if (delta < 86400 * 30) return Math.floor(delta / 86400) + "d";
-    return Math.floor(delta / 86400 / 30) + "mo";
+  function treeDir(rel) {
+    let dir = treeDirs.get(rel);
+    if (!dir) {
+      dir = { loaded: false, expanded: false, nodes: [] };
+      treeDirs.set(rel, dir);
+    }
+    return dir;
   }
 
-  function renderInbox(items) {
-    inboxItems = items || [];
-    paintInbox();
+  /** One folder's children, fresh from Rust. */
+  function renderTreeChildren(rel, nodes) {
+    const dir = treeDir(rel);
+    dir.nodes = nodes || [];
+    dir.loaded = true;
+    renderTree();
   }
 
-  function paintInbox() {
+  function renderTree() {
     const frag = document.createDocumentFragment();
+    const root = treeDirs.get("");
 
-    if (!inboxItems.length) {
+    if (!root || !root.loaded) return;
+    if (!root.nodes.length) {
       const empty = document.createElement("div");
       empty.className = "empty";
-      empty.textContent = T("inbox.empty");
+      empty.textContent = T("tree.empty");
       frag.appendChild(empty);
-      inboxEl.replaceChildren(frag);
-      return;
+    } else {
+      treeRows(frag, "", 0);
     }
-
-    inboxItems.forEach((it) => {
-      const el = document.createElement("div");
-      el.className =
-        "ib" +
-        (it.unread ? " unread" : "") +
-        (it.path === docPath ? " current" : "");
-      el.title = it.path;
-
-      const dot = document.createElement("span");
-      dot.className = "ib-dot";
-
-      const main = document.createElement("span");
-      main.className = "ib-main";
-      const name = document.createElement("span");
-      name.className = "ib-n";
-      name.textContent = it.name;
-      const dir = document.createElement("span");
-      dir.className = "ib-d";
-      dir.textContent = it.dir || ".";
-      main.append(name, dir);
-
-      const time = document.createElement("span");
-      time.className = "ib-t";
-      time.textContent = ageLabel(it.mtime);
-
-      el.append(dot, main, time);
-      el.addEventListener("click", () => post({ cmd: "open", path: it.path }));
-      frag.appendChild(el);
-    });
-
-    inboxEl.replaceChildren(frag);
+    treeEl.replaceChildren(frag);
   }
 
+  // Rows are rebuilt rather than patched: a folder holds a handful of entries, and the
+  // expansion state lives in `treeDirs`, so a rebuild costs nothing visible.
+  function treeRows(parent, rel, depth) {
+    const dir = treeDirs.get(rel);
+    if (!dir) return;
+
+    for (const node of dir.nodes) {
+      // A folder's own state, needed before the row is drawn: the caret and whether
+      // its children follow
+      const child = node.dir ? treeDirs.get(node.rel) : null;
+      const expanded = !!(child && child.expanded);
+
+      const row = document.createElement("div");
+      row.className =
+        "t-row" +
+        (node.dir ? " dir" : "") +
+        (node.unread ? " unread" : "") +
+        (node.rel === treeCurrent ? " current" : "");
+      // Indentation belongs to the row, so the hover stripe covers the full width
+      row.style.paddingLeft = 6 + depth * 13 + "px";
+      if (node.path) row.title = node.path;
+
+      const caret = document.createElement("span");
+      caret.className = "t-caret";
+      if (node.dir) caret.textContent = expanded ? "▾" : "▸";
+      row.appendChild(caret);
+
+      const name = document.createElement("span");
+      name.className = "t-name";
+      name.textContent = node.name;
+      row.appendChild(name);
+
+      if (node.unread) {
+        const dot = document.createElement("span");
+        dot.className = "t-dot";
+        dot.title = T("tree.unread");
+        row.appendChild(dot);
+      }
+
+      row.addEventListener("click", () => {
+        if (node.dir) toggleTreeDir(node.rel);
+        else post({ cmd: "open", path: node.path });
+      });
+
+      parent.appendChild(row);
+      if (expanded) treeRows(parent, node.rel, depth + 1);
+    }
+  }
+
+  function toggleTreeDir(rel) {
+    const dir = treeDir(rel);
+    dir.expanded = !dir.expanded;
+    if (dir.expanded && !dir.loaded) post({ cmd: "children", rel });
+    renderTree();
+  }
+
+  /** Rust saw something change on disk: ask again for the folders already listed. */
+  function treeStale() {
+    for (const [rel, dir] of treeDirs) {
+      if (dir.loaded) post({ cmd: "children", rel });
+    }
+  }
+
+  /** The document on screen moved: move the highlight and clear its unread dot. */
+  function treeSelect(rel) {
+    treeCurrent = rel || "";
+    for (const dir of treeDirs.values()) {
+      for (const node of dir.nodes) {
+        if (node.rel === treeCurrent) node.unread = false;
+      }
+    }
+    renderTree();
+  }
   /* ==================== outline ==================== */
 
   function renderOutline(list) {
@@ -985,7 +1036,7 @@
 
   function open(msg) {
     docPath = msg.path || "";
-    // Diff mode has no tabs and no inbox; the sidebar becomes pure hunk outline.
+    // Diff mode has no tabs; the sidebar becomes pure hunk outline.
     document.body.classList.toggle("diff-mode", !!msg.diff);
     // A log and a source file share the line layout; a source file has no outline
     // to show, so the pane is hidden rather than left as an empty column.
@@ -995,7 +1046,7 @@
     relpathEl.textContent = msg.relPath || docPath;
     relpathEl.title = docPath;
     document.title = (msg.title || "mdv") + " — mdv";
-    paintInbox(); // keep the inbox's "current" highlight in sync
+    treeSelect(msg.relPath); // keep the tree's highlight and unread dot in step
 
     const frag = document.createDocumentFragment();
     els = (msg.blocks || []).map((html) => {
@@ -1095,6 +1146,7 @@
     relpathEl.textContent = "";
     revEl.textContent = "";
     posEl.textContent = "";
+    treeSelect("");
 
     const hint = document.createElement("div");
     hint.className = "blk";
@@ -1131,6 +1183,45 @@
     quickInput.blur();
   }
 
+  // A quick-open row paints the characters the fuzzy matcher matched, so a hit like
+  // `csplain` -> `crates/core/src/plain.rs` explains itself instead of looking like a
+  // typo. Positions come per field from Rust and index that field's characters.
+  function markedText(text, positions) {
+    const span = document.createElement("span");
+    if (!positions || !positions.length) {
+      span.textContent = text;
+      return span;
+    }
+
+    const hits = new Set(positions);
+    let piece = "";
+    let marked = false;
+    const flush = () => {
+      if (!piece) return;
+      if (marked) {
+        const mark = document.createElement("mark");
+        mark.textContent = piece;
+        span.appendChild(mark);
+      } else {
+        span.appendChild(document.createTextNode(piece));
+      }
+      piece = "";
+    };
+
+    // Spread, not index: Rust counts characters, JS indexes UTF-16 units. `Array.from`
+    // splits by code point, so a CJK or emoji name stays aligned.
+    Array.from(text).forEach((ch, i) => {
+      const on = hits.has(i);
+      if (on !== marked) {
+        flush();
+        marked = on;
+      }
+      piece += ch;
+    });
+    flush();
+    return span;
+  }
+
   function renderQuick(items) {
     quickItems = items || [];
     quickSel = 0;
@@ -1148,12 +1239,10 @@
       if (i === 0) li.classList.add("sel");
       li.dataset.path = it.path;
 
-      const n = document.createElement("span");
+      const n = markedText(it.name, it.namePos);
       n.className = "n";
-      n.textContent = it.name;
-      const d = document.createElement("span");
+      const d = markedText(it.dir, it.dirPos);
       d.className = "d";
-      d.textContent = it.dir;
       li.append(n, d);
 
       li.addEventListener("click", () => {
@@ -1227,7 +1316,8 @@
       try { patch(msg); } catch (e) { toast(T("toast.patchFailed") + e.message); console.error(e); }
     },
     outline: renderOutline,
-    inbox: renderInbox,
+    tree: renderTreeChildren,
+    treeStale,
     quick: renderQuick,
     empty,
 
@@ -1235,7 +1325,7 @@
     // cannot reach, without touching the document or the scroll position.
     lang(code, pref) {
       window.MDV_setLang(code, pref);
-      paintInbox();
+      renderTree();
       scheduleOutlineSync();
       if (!docPath) empty();
     },

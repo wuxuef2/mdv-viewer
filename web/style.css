@@ -221,79 +221,66 @@ body.side-off #side { display: none; }
   color: var(--fg-dim);
 }
 
-/* ---------- inbox ---------- */
-#inbox {
-  flex: 0 1 auto;
-  max-height: 42%;
+/* ---------- file tree ---------- */
+/* The tree takes the larger share of the sidebar and scrolls on its own: it is what
+   you browse, the outline is what you jump with. `min-height: 0` is what lets a flex
+   child scroll at all. */
+#tree {
+  flex: 3 1 0;
+  min-height: 0;
   overflow-y: auto;
   padding: 0 8px 8px;
   margin-bottom: 4px;
   border-bottom: 1px solid var(--line);
   font-size: 12.8px;
 }
-#inbox::-webkit-scrollbar { width: 9px; }
-#inbox::-webkit-scrollbar-thumb {
+#tree::-webkit-scrollbar { width: 9px; }
+#tree::-webkit-scrollbar-thumb {
   background: color-mix(in srgb, var(--fg-dim) 28%, transparent);
   border-radius: 5px;
 }
 
-.ib {
+.t-row {
   display: flex;
-  gap: 7px;
-  align-items: flex-start;
-  padding: 5px 8px;
+  gap: 5px;
+  align-items: center;
+  padding: 3px 6px;
   border-radius: 5px;
   cursor: pointer;
   color: var(--fg-dim);
+  white-space: nowrap;
 }
-.ib:hover { background: var(--bg-hover); }
-.ib.current {
+.t-row:hover { background: var(--bg-hover); color: var(--fg); }
+.t-row.dir .t-name { color: var(--fg); }
+.t-row.current {
+  color: var(--accent);
   background: color-mix(in srgb, var(--accent) 10%, transparent);
 }
-.ib-dot {
+.t-caret {
+  flex: 0 0 auto;
+  width: 10px;
+  font-size: 10px;
+  opacity: .75;
+  text-align: center;
+}
+.t-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.t-row.unread .t-name { color: var(--fg-strong); font-weight: 600; }
+.t-dot {
+  flex: 0 0 auto;
   width: 6px;
   height: 6px;
+  margin-left: auto;
   border-radius: 50%;
-  margin-top: 6px;
-  flex: 0 0 auto;
-  background: transparent;
-}
-.ib.unread .ib-dot {
   background: var(--accent);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent);
 }
-.ib-main { flex: 1 1 auto; min-width: 0; }
-.ib-n {
-  display: block;
-  color: var(--fg);
-  font-size: 12.5px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.ib.unread .ib-n { color: var(--fg-strong); font-weight: 600; }
-.ib.current .ib-n { color: var(--accent); }
-.ib-d {
-  display: block;
-  font-size: 10.5px;
-  color: var(--fg-dim);
-  opacity: .85;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-family: var(--font-mono);
-}
-.ib-t {
-  flex: 0 0 auto;
-  margin-top: 2px;
-  font-size: 10.5px;
-  color: var(--fg-dim);
-  font-family: var(--font-mono);
-  opacity: .8;
-}
 
 #outline {
-  flex: 1 1 auto;
+  flex: 2 1 0;
+  min-height: 0;
   overflow-y: auto;
   padding: 0 8px 24px;
   font-size: 12.8px;
@@ -327,7 +314,7 @@ body.side-off #side { display: none; }
 .o.lv4, .o.lv5, .o.lv6 { padding-left: 44px; font-size: 12px; }
 
 #outline .empty,
-#inbox .empty {
+#tree .empty {
   color: var(--fg-dim);
   padding: 8px;
   font-size: 12.5px;
@@ -628,7 +615,7 @@ body.diff-mode .prose { max-width: none; }
   margin: 6px 0 18px;
 }
 
-body.diff-mode .side-head[data-i18n="side.inbox"], body.diff-mode #inbox { display: none; }
+body.diff-mode .side-head[data-i18n="side.files"], body.diff-mode #tree { display: none; }
 
 /* ---------- copy button on code blocks ---------- */
 pre .copy-code {
@@ -973,6 +960,13 @@ pre.mermaid-failed { margin: 1.2em 0; }
   white-space: nowrap;
 }
 #quick-list li.sel { background: var(--bg-hover); }
+/* The characters the fuzzy match landed on: same colour as the selected row's accent,
+   so a surprising hit reads as "these letters", not as a typo */
+#quick-list li mark {
+  background: transparent;
+  color: var(--accent);
+  font-weight: 600;
+}
 #quick-list .none { color: var(--fg-dim); padding: 10px 11px; font-size: 13px; }
 
 /* Tab context menu. Fixed, not absolute: the tab strip is its own scroll box, and a

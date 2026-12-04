@@ -51,7 +51,7 @@ docs/RELEASE-*.md    docs/RELEASE-*.zh-CN.md
 ## 改完怎么验
 
 ```powershell
-cargo test                                                    # 130 个单元测试（core 93 + app 37）
+cargo test                                                    # 137 个单元测试（core 100 + app 37）
 node --check web/app.js                                       # 只查语法，无打包步骤
 powershell -ExecutionPolicy Bypass -File scripts\live-test.ps1  # 流式渲染验收
 cargo build --release                                         # 顺带验证 rc.exe 生成图标
@@ -61,7 +61,7 @@ cargo build --release                                         # 顺带验证 rc.
 
 ## 一段话架构
 
-`mdv-core` 把 Markdown 切成顶层块，逐块渲染成 HTML 并算**只含内容**的哈希；对这些哈希做 diff 得到游标指令（`keep` / `del` / `ins`，列表再加一层 `inner`），由前端贴进 DOM。Rust 不碰像素，前端不解释 Markdown。标签页、收件箱、大纲、mermaid、单实例全部建在这条流水线上。
+`mdv-core` 把 Markdown 切成顶层块，逐块渲染成 HTML 并算**只含内容**的哈希；对这些哈希做 diff 得到游标指令（`keep` / `del` / `ins`，列表再加一层 `inner`），由前端贴进 DOM。Rust 不碰像素，前端不解释 Markdown。标签页、文件树、大纲、mermaid、单实例全部建在这条流水线上。
 
 ## 这台机器上踩过的 Windows 坑
 

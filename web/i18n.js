@@ -15,8 +15,12 @@
       "btn.side": "☰ 大纲",
       "btn.sideTitle": "大纲  Ctrl+B",
       "btn.langTitle": "界面语言（自动 → 中文 → English）",
+      "theme.auto": "外观：自动",
+      "theme.light": "外观：浅色",
+      "theme.dark": "外观：深色",
+      "theme.hint": "点击切换",
 
-      "side.inbox": "收件箱",
+      "side.files": "文件",
       "side.outline": "大纲",
 
       "jump.suffix": "条更新",
@@ -24,8 +28,8 @@
       "quick.placeholder": "输入文件名、路径，或直接粘贴完整路径…（↑↓ 选择，Enter 打开，Esc 关闭）",
       "quick.noMatch": "没有匹配的文件",
 
-      "inbox.empty": "（这个目录里还没有 .md）",
-      "inbox.justNow": "刚刚",
+      "tree.empty": "（这个目录里没有可以打开的文件）",
+      "tree.unread": "上次看过之后又改过",
       "outline.empty": "（这份报告没有标题）",
       "outline.lineTip": "第 {n} 行",
 
@@ -85,8 +89,12 @@
       "btn.side": "☰ Outline",
       "btn.sideTitle": "Outline  Ctrl+B",
       "btn.langTitle": "UI language (auto → Chinese → English)",
+      "theme.auto": "Appearance: auto",
+      "theme.light": "Appearance: light",
+      "theme.dark": "Appearance: dark",
+      "theme.hint": "click to switch",
 
-      "side.inbox": "Inbox",
+      "side.files": "Files",
       "side.outline": "Outline",
 
       "jump.suffix": "updates",
@@ -94,8 +102,8 @@
       "quick.placeholder": "Filter by name or path, or paste a full path… (↑↓ to select, Enter to open, Esc to close)",
       "quick.noMatch": "No matching files",
 
-      "inbox.empty": "(no .md files in this directory yet)",
-      "inbox.justNow": "just now",
+      "tree.empty": "(nothing in this folder that this window can open)",
+      "tree.unread": "changed since you last opened it",
       "outline.empty": "(this report has no headings)",
       "outline.lineTip": "line {n}",
 

@@ -13,7 +13,7 @@
 | **Shape** | Native desktop window (Windows first), system WebView2 for layout, Rust for all logic |
 | **Stack** | `wry` + `tao`, comrak, syntect-free highlighting, notify, SQLite-free state |
 | **Frontend** | Zero framework, zero npm, zero build step: one HTML, one JS, one CSS |
-| **Killer features** | ① block-level incremental rendering + scroll anchoring ② inbox ③ selection → `@path:lines` quote |
+| **Killer features** | ① block-level incremental rendering + scroll anchoring ② the file tree ③ selection → `@path:lines` quote |
 | **Budget** | binary < 15MB, cold start < 300ms, resident < 200MB, 0% idle CPU |
 | **MVP** | core value in ~1.5 days |
 
@@ -60,7 +60,7 @@ Existing options, ruled out one by one: the VS Code preview itself (1GB editor t
 | # | Requirement | Acceptance |
 |---|---|---|
 | R1 | **Instant open, resident** | Single instance; `mdv path` forwards; hotkey < 100ms |
-| R2 | **Inbox** | Configure roots, watch recursively, new files appear with an unread mark |
+| R2 | **File tree** | A browsable tree of the root, expandable to any depth, reports changed since last opened marked unread; quick open as its fuzzy search box |
 | R3 | **Stable streaming render** | Block-level updates while the file grows; no jump, no flicker; scrolling up pauses follow and shows "↓ N updates" |
 | R4 | **Good rendering** | Full GFM, code highlighting, mermaid, KaTeX, graceful degradation instead of blank space |
 | R5 | **Keyboard-first** | Outline, in-document search, `j/k` `d/u` `g/G`, `[`/`]`, `f`, `y` |
@@ -141,7 +141,7 @@ Responsibilities:
 | `patch` | block diff → cursor instructions; list items get a nested diff |
 | `doc` | reread → cheap change detection → Patch |
 | `watch` | notify plus a coalescing window |
-| `inbox` | inventory of reports, unread by mtime; quick open asks for everything readable |
+| `inbox` | one directory at a time for the tree; the readable-file catalog and the fuzzy ranking quick open uses |
 | `plain` | log / plain-text rows: level tinting, timestamps, an error outline |
 | `code` | source files: numbered rows, the grammar to colour them, no log reading |
 | `quote` | selection → `@path:lines` |
@@ -185,9 +185,11 @@ Line numbers change on every edit, so storing `scrollTop` is meaningless. Store 
 
 The agent can locate those lines without you restating context. **This single feature is the difference between "a nice Markdown viewer" and "part of the agent workflow".**
 
-### 6.7 Inbox
+### 6.7 Sidebar: a file tree, and quick open as its search box
 
-Recursive watch, `.md` only, ignore `.git`/`node_modules`/hidden. **Never read the whole file for a title**: the parser already has it. Sort by mtime; unread means "newer than the version last displayed".
+The sidebar was an inbox: a flat list of recent reports, newest first, with unread dots. It answered "which report is new" and nothing else -- a code file was invisible there, and a report filed three directories down could not be reached without Ctrl+P. It is now a file tree, one directory at a time, folders first, alphabetical: exactly what the filesystem holds, expandable to any depth, with an unread dot kept on reports changed since they were last opened. The tree is loaded lazily (one `read_dir` per expand) so a repository is browsable without paying for a deep scan at startup, and it is refreshed after a debounced filesystem change.
+
+Quick open stops being a substring filter and becomes the tree's search box: a fuzzy subsequence match (`csplain` finds `crates/core/src/plain.rs`) with bonuses for word starts, consecutive runs and a hit inside the file name, and the matched characters highlighted so a surprising hit explains itself. A pasted absolute path still wins over every fuzzy hit.
 
 ### 6.8 Performance budget
 
