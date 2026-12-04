@@ -1,18 +1,19 @@
-//! UI language: the setting, its persistence, and the handful of strings Rust
-//! itself emits.
+//! The small things mdv remembers between runs: the interface language, the theme,
+//! and the path a bare launch reopens.
 //!
 //! The frontend keeps its own dictionary (it owns far more strings); this module
 //! only covers text Rust sends over IPC or puts into a window title. Two
 //! dictionaries is a deliberate trade: sharing one resource file would need a
 //! build step, and this project has none. Keep `web/app.js`'s I18N in sync.
 //!
-//! The current language is process-wide state rather than something threaded
+//! The current values are process-wide state rather than something threaded
 //! through every call. There is exactly one window, so a global is honest here
 //! and keeps `window_title` and friends readable.
 
 use serde::{Deserialize, Serialize};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::Mutex;
 
 /// A concrete language to render in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -142,6 +143,9 @@ static PREF: AtomicU8 = AtomicU8::new(0);
 /// Theme preference only. Which theme that resolves to is decided by the
 /// frontend, the only place that can see `prefers-color-scheme`.
 static THEME: AtomicU8 = AtomicU8::new(0);
+/// Where the last launch pointed, so a bare `mdv` lands there again. A path rather
+/// than a small integer, so it is a mutex instead of another atomic.
+static LAST: Mutex<Option<PathBuf>> = Mutex::new(None);
 
 /// Map the system locale to one of our two languages. Anything not Chinese
 /// falls back to English.
@@ -174,6 +178,7 @@ pub fn load() {
 
     apply_lang(cfg.lang);
     THEME.store(cfg.theme.as_u8(), Ordering::Relaxed);
+    *last_slot() = cfg.last.map(PathBuf::from);
 }
 
 /// Switch preference, persist it, return the language now in effect.
@@ -208,18 +213,46 @@ pub fn theme() -> ThemePref {
     ThemePref::from_u8(THEME.load(Ordering::Relaxed))
 }
 
+/// Where a bare `mdv` should open next: whatever the last launch was pointed at.
+pub fn last_path() -> Option<PathBuf> {
+    last_slot().clone()
+}
+
+/// Remember the path a bare launch reopens. `None` forgets it.
+pub fn set_last_path(path: Option<&Path>) {
+    {
+        // Dropped before `save()`: it reads this state back, and the lock is not
+        // reentrant.
+        let mut slot = last_slot();
+        *slot = path.map(Path::to_path_buf);
+    }
+    save();
+}
+
+/// The live slot, with a poisoned lock treated as "the other thread died holding a
+/// path", which must not take the window down with it.
+fn last_slot() -> std::sync::MutexGuard<'static, Option<PathBuf>> {
+    LAST.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
 #[derive(Debug, Default, Serialize, Deserialize)]
 struct Config {
     #[serde(default)]
     lang: LangPref,
     #[serde(default)]
     theme: ThemePref,
+    /// The target of the last launch, as text: a path that no longer parses is worth
+    /// forgetting, not worth failing over. Missing from configs written before it
+    /// existed, hence the default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    last: Option<String>,
 }
 
 fn save() {
     let json = match serde_json::to_string_pretty(&Config {
         lang: pref(),
         theme: theme(),
+        last: last_path().map(|p| p.display().to_string()),
     }) {
         Ok(j) => j,
         Err(_) => return,
@@ -407,6 +440,35 @@ mod tests {
         // A config written before themes existed must still load.
         let c: Config = serde_json::from_str(r#"{"lang":"zh"}"#).unwrap();
         assert_eq!(c.theme, ThemePref::Auto);
+    }
+
+    #[test]
+    fn the_last_path_is_remembered_next_to_the_language_and_theme() {
+        let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+
+        set_pref(LangPref::Zh);
+        set_theme(ThemePref::Dark);
+        set_last_path(Some(Path::new(r"C:\r\audit.md")));
+
+        assert_eq!(last_path(), Some(PathBuf::from(r"C:\r\audit.md")));
+        assert_eq!(lang(), Lang::Zh, "remembering a path must not move the language");
+        assert_eq!(theme(), ThemePref::Dark, "nor the theme");
+
+        set_last_path(None);
+        assert_eq!(last_path(), None, "a forgotten path stays forgotten");
+
+        set_theme(ThemePref::Auto);
+        set_pref(LangPref::Auto);
+    }
+
+    #[test]
+    fn config_carries_the_last_path_and_tolerates_one_from_an_older_version() {
+        let c: Config = serde_json::from_str(r#"{"lang":"zh","last":"C:\\r\\a.md"}"#).unwrap();
+        assert_eq!(c.last.as_deref(), Some(r"C:\r\a.md"));
+
+        // A config written before the field existed must still load.
+        let c: Config = serde_json::from_str(r#"{"lang":"en","theme":"dark"}"#).unwrap();
+        assert_eq!(c.last, None);
     }
 
     #[test]

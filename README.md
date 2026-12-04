@@ -72,6 +72,8 @@ mdv                                # open the newest .md in the current director
 
 **Single instance:** while mdv is running, `mdv other.md` does not open a new window. It adds the file to the existing window, switches to it and exits (61ms). That is exactly what an agent should call when it finishes a report.
 
+**With no arguments, `mdv` reopens where the last launch pointed**: the same file, or the same folder -- and a folder means its newest report, exactly as `mdv <folder>` does, with the inbox and quick open rooted there. So a run that ends in one directory and a session that starts in another still land in the same place. The first launch, and a remembered path that has since been deleted or renamed, fall back to the newest report in the current directory. An explicit argument always wins, `--diff` on its own still opens only the repository view, and a bare `mdv` while a window is already open just brings it forward.
+
 **Quick open** (`Ctrl+P`) filters everything under the scan root by file name or path. Logs, plain text and source files are in the same list as the reports: the `.log` and the `.rs` behind the report you are reading are one keystroke away.
 
 **Paste a complete path** into quick open and Enter opens it, wherever it points: a file outside the scan root, deeper than the scan depth, or of a kind the scan does not index. That row sits first, so Enter hits it; the quotes Explorer's *Copy as path* adds and the trailing space a terminal copy leaves behind are stripped, `./` and `../` are folded away, and a folder resolves to its newest report -- the same rule a dropped folder follows. A path this window cannot render (an image, an archive) is not offered, so pasting one says "no match" rather than showing mojibake. `Ctrl+P` also opens from the find bar, so a file is reachable from wherever you are.
@@ -230,6 +232,6 @@ $env:MDV_PORT_FILE = "C:\tmp\mdv-port.txt"   # override the single-instance port
 ## Verifying
 
 ```powershell
-cargo test                                                  # 128 unit tests (93 core + 35 app)
+cargo test                                                  # 130 unit tests (93 core + 37 app)
 powershell -ExecutionPolicy Bypass -File scripts\live-test.ps1   # real streaming acceptance run
 ```

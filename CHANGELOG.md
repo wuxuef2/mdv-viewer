@@ -14,6 +14,12 @@
 - **Paste a complete path** into `Ctrl+P` and Enter opens it, wherever it points: a file outside the scan root, one deeper than the scan depth, or a kind the scan does not index. The row sits first in the list, so it is what Enter hits. The quotes Explorer's *Copy as path* adds and the trailing space a terminal copy leaves behind are stripped, `./` and `../` are folded away, and a folder resolves to its newest report -- the same rule a dropped folder follows. A path this window cannot render is not offered, so a pasted `.png` is "no match" rather than mojibake.
 - `Ctrl+P` now also works while the find bar has focus, so a file is one keystroke away from wherever you are.
 
+### A bare `mdv` reopens where you left off
+
+- With no arguments, **`mdv` opens what the last launch was pointed at**: the same file, or the same folder -- and a folder means its newest report, with the inbox and quick open rooted there. Before this, a bare launch always meant "the newest `.md` in the current directory", which is a guess, and a wrong one when the next run starts somewhere else.
+- The first launch, and a remembered path that has since been deleted or renamed, fall back to that guess. An explicit argument wins, `--diff` on its own is still only the repository view, and a bare launch while a window is already open still just raises it.
+- It is stored as `"last"` in the same config file as the language and theme, so there is no new file to find or clean up, and a config from an older version keeps loading.
+
 ## v0.3.0 — read the code, not just the report
 
 Everything since v0.2.0. Two things change: any source file can be opened and read as a tab, and the repository view becomes a tab like the reports -- the first step of the split view.

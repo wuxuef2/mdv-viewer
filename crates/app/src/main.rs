@@ -343,19 +343,47 @@ struct Cli {
 }
 
 fn main() -> Result<()> {
-    // Resolve the UI language before anything can render.
+    // Resolve the saved state before anything can render or resolve a target.
     i18n::load();
     let cli = Cli::parse();
-    let args = cli.paths.clone();
+    let mut args = cli.paths.clone();
 
-    // Files from the command line that actually exist
-    let arg_files: Vec<PathBuf> = args.iter().filter(|p| p.is_file()).cloned().collect();
+    // Remember what this launch was asked for *before* the hand-off: the window that
+    // ends up showing it may be the one already running, but the next bare launch
+    // should still land here.
+    if !cli.paths.is_empty() {
+        remember_target(&cli.paths);
+    }
 
     // An instance is already running: hand it the files and exit quietly.
     // That way `mdv report.md` at the end of an agent run lands in the window you are reading.
-    if single::try_handoff(&arg_files) {
+    // A bare launch hands over nothing on purpose: it means "bring the window
+    // forward", not "open my remembered file again in the window already showing it".
+    let handoff: Vec<PathBuf> = cli
+        .paths
+        .iter()
+        .filter(|p| p.is_file())
+        .cloned()
+        .collect();
+    if single::try_handoff(&handoff) {
         return Ok(());
     }
+
+    // No arguments: land where the last launch pointed -- the same file, or the same
+    // folder, whose newest report is then opened exactly as `mdv <folder>` would.
+    // `--diff` alone is still only the repository view, so it never borrows one.
+    if args.is_empty() && !cli.diff {
+        match remembered_target() {
+            // Already remembered; rewriting it would be a no-op write on every launch
+            Some(prev) => args.push(prev),
+            // First launch, or the remembered path has since been deleted or
+            // renamed: this folder is the target now.
+            None => remember_target(&[]),
+        }
+    }
+
+    // Files from the command line that actually exist
+    let arg_files: Vec<PathBuf> = args.iter().filter(|p| p.is_file()).cloned().collect();
 
     let root = scan_root(&args);
     // Quick open lists logs and source files too: a report, the log it describes
@@ -1143,6 +1171,30 @@ fn quick_item(path: &Path) -> serde_json::Value {
 /// because that is what `mdv some/file.md` on the command line would mean.
 fn working_dir() -> PathBuf {
     std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."))
+}
+
+/// Where to land when launched with no arguments: the target of the last launch, if
+/// it is still on disk.
+///
+/// A remembered path that was deleted or renamed must not mean an empty window, so
+/// the caller falls back to the oldest rule: the newest report in this folder.
+fn remembered_target() -> Option<PathBuf> {
+    let path = i18n::last_path()?;
+    path.exists().then_some(path)
+}
+
+/// Remember what this launch was pointed at, for the next bare `mdv`.
+///
+/// The target rather than the file it resolved to: `mdv some-folder` has to stay a
+/// folder, or "the newest report in there" would freeze on today's report. No
+/// argument -- or one that does not exist -- means the working directory, which is
+/// what the window scans and what a bare launch then reopens.
+fn remember_target(args: &[PathBuf]) {
+    let target = match args.first() {
+        Some(p) if p.exists() => absolute_path(p),
+        _ => absolute_path(&working_dir()),
+    };
+    i18n::set_last_path(Some(&target));
 }
 
 /// The tab an IPC command means: the one it names, or the active one when it names
