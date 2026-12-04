@@ -34,8 +34,8 @@ Windows 11, Rust 1.100, WebView2 158:
 
 | Metric | Value |
 |---|---|
-| Cold start (process start → window handle, median of 5) | **217 ms** |
-| Binary (release, LTO + strip, mermaid included) | **3.76 MB** |
+| Cold start (process start → window handle, median of 5) | **183 ms** |
+| Binary (release, LTO + strip, mermaid included) | **3.86 MB** |
 | A 10 MB log file rendered | **127 ms** |
 | Second launch forwarding | **61 ms**, process count stays at 1 |
 | Resident private memory | **233 MB** (37 in mdv, 196 in WebView2 children) |
@@ -132,6 +132,11 @@ mdv --unregister                   # undo, with the same --ext
 It writes per-user keys under `HKEY_CURRENT_USER\Software\Classes` (`mdv.Markdown`, its `shell\open\command`, and each extension's `OpenWithProgids`), so no administrator is needed and nothing is installed. It registers *the executable you ran it from*: move the exe and run it again.
 
 Two things worth knowing. Windows 8 and later protect the default handler of an extension with a `UserChoice` hash no application may write, so when a default is already recorded, mdv still appears in **Open with** and one click on *Always use this app* finishes the job -- `--register` prints that reminder. And because mdv is a console application, launched from Explorer it would otherwise flash a black window beside the reader; it hides the console it owns and leaves a terminal's console alone, which is what keeps `mdv --help` and `--register` readable when you do run them from one.
+### Following a reference
+
+A report that talks about code names the place: `services/pay/retry.go:142`. That is a link now. Click it and the file opens in a tab with the line marked -- `:142-158` marks the range -- and its folder becomes the tree's root, so the neighbourhood is one click away. Relative references are resolved against the folder being read, then the report's own folder, then the working directory, which is what makes a report written next to the code work as well as one written from the repository root. A reference to a file that is not there says so instead of doing nothing.
+
+References are recognised in inline code, in tables and in prose, and deliberately **not** inside a code block: a path inside a fence is text being read, not a target. `http://host:8080` is not a reference either.
 ### Drafting
 
 Sometimes the thing you have to write is not a report: a long message to a colleague, a checklist, the paragraph you will paste into a chat. `Ctrl+N` -- or the **+** beside the sidebar's 文件 head -- creates `name.md` in the folder the tree is showing and puts you in the **draft pad**: the raw Markdown in a textarea, the tree still beside it.
@@ -194,7 +199,7 @@ Limits, stated plainly: unified only (side-by-side is the next release), read-on
 | `g` / `G` | Top / bottom (and resume following) |
 | `f` | Toggle follow mode |
 | `y` | Copy the selection as an `@path:lines` quote |
-| `Ctrl+P` | Quick open: reports, logs, plain text and source files (filter by name or path) |
+| `Ctrl+P` | Quick open: reports, logs, source files, and the files you read last (an empty query lists them) |
 | `Ctrl+B` | Show/hide the sidebar |
 | `Ctrl+W` | Close the current tab |
 | `Ctrl+Shift+T` | Reopen the last closed tab (up to 20 back) |
@@ -259,6 +264,6 @@ $env:MDV_PORT_FILE = "C:\tmp\mdv-port.txt"   # override the single-instance port
 ## Verifying
 
 ```powershell
-cargo test                                                  # 142 unit tests (100 core + 42 app)
+cargo test                                                  # 144 unit tests (100 core + 44 app)
 powershell -ExecutionPolicy Bypass -File scripts\live-test.ps1   # real streaming acceptance run
 ```

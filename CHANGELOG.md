@@ -2,7 +2,9 @@
 
 <p><b>English</b> · <a href="CHANGELOG.zh-CN.md">简体中文</a></p>
 
-## Unreleased
+## v0.4.0 — jump to anything, and write when you have to
+
+Everything since v0.3.0. Reading a report used to be linear: you scrolled, and when the report pointed at code you scrolled until you found the line. This release makes it a map -- every heading, every `path:line` reference and every error in a log is a place you can go to -- and adds the two things that were missing around it: a way to write a short Markdown draft, and a way to make double-clicking a `.md` open this window.
 
 ### Hand a file to someone else
 
@@ -32,15 +34,36 @@
 - A draft is a real file: the tree lists it, a bare `mdv` reopens it, and sending it to someone is attaching it. This is the first thing in mdv that writes, so the DESIGN non-goal now reads "no rich editing" instead of "no Markdown editing".
 
 
-## v0.3.0 — read the code, not just the report
-
-Everything since v0.2.0. Two things change: any source file can be opened and read as a tab, and the repository view becomes a tab like the reports -- the first step of the split view.
-
 ### Double-clicking a .md, and no console flash
 
 - **`mdv --register`** makes mdv the handler for `.md` and `.markdown` (or any list, via `--ext`), so double-clicking a report in Explorer opens it here. It writes per-user keys under `HKCU\Software\Classes` through `reg.exe` -- no administrator, no installer, no new dependency -- and registers the executable it was run from.
 - Windows has guarded an extension's *default* handler with a `UserChoice` hash since version 8, and no application may write it. So the command registers the ProgID, the open command and the extension's `OpenWithProgids`, sets the default only where Windows has no choice recorded yet, and prints the one-click reminder for the case where it does.
 - mdv is a console application (`--help`, `--version` and `--register` print in the terminal). Launched by Explorer it used to flash a black console window next to the reader; it now hides a console it owns and leaves a shell's console alone, which is what keeps terminal output readable.
+### References in a report are links
+
+- A `path:line` reference -- in inline code, in a table, in a sentence -- is now a **link**: click `services/pay/retry.go:142` and the file opens in a tab with that line marked, `142-158` marks the range. Relative references are tried against the folder being read, then the report's own folder, then the working directory, so a report written next to the code and one written from the repository root both work. A reference to something that is not there says so instead of silently doing nothing.
+- The tooltip is the reference itself, so it can be copied from the status bar before clicking.
+
+### Navigation
+
+- **`Ctrl+Shift+O` jumps to a heading by name**, filtered as you type, each row showing its line number. On a 3000-line report that is the difference between scrolling and arriving.
+- **The current heading stays pinned** under the breadcrumb while you read, with its parent headings as clickable crumbs. Long reports stop being a place where you forget which section you are in.
+- **`Ctrl+Shift+E` puts the keyboard in the file tree**: arrows walk and fold, Enter opens, Escape hands the keyboard back to the document. The tree was mouse-only, which was a hole in a reader that is otherwise all keys.
+- **Logs show their errors on the scrollbar**: a tick per error and warning, red and amber, clickable. `F8` / `Shift+F8` walk them, which is how VS Code walks its problems.
+- **An empty `Ctrl+P` lists what you were reading**, most recent first, before the rest of the tree. The list is remembered across restarts.
+
+### Reading comfort
+
+- **`Ctrl+=` / `Ctrl+-` / `Ctrl+0`** zoom the whole window (80%-200%), remembered. The breadcrumb, the tree and the article stay in proportion.
+- **`Alt+Z` (or the toolbar button) wraps long code lines.** Off by default: code in a report keeps the columns its author typed until you ask otherwise.
+- **Find has options**: `Alt+C` match case, `Alt+W` whole word, `Alt+R` regular expression, with an invalid pattern reported as such instead of "no match".
+- **`mdv` restores the tabs you had open**, not just the last one: a session that ended with four reports starts with four tabs. A tab that was deleted in the meantime is dropped quietly.
+
+## v0.3.0 — read the code, not just the report
+
+Everything since v0.2.0. Two things change: any source file can be opened and read as a tab, and the repository view becomes a tab like the reports -- the first step of the split view.
+
+
 ### Source files
 
 - **Any source file opens as a tab**: `mdv src/main.rs`, quick open, or a drop. One row per line with a clickable number, so `@src/main.rs:41` is a reference you can paste back into a prompt. Clicking a line number copies it -- logs get that for free too.

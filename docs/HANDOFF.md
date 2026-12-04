@@ -2,7 +2,7 @@
 
 > **这不是对外文档。** 它是给"下一轮会话"或未来自己的接力说明，所以中文单语，
 > 不按 README 那套中英成对的规则维护。
-> 最后更新：v0.3.0 之后补完「复制路径 / 相对路径 / 打开所在目录」「快速打开接受完整路径」「回到上次的目标」「收件箱改成文件树 + 模糊搜索」「新建文件 + 草稿模式」「双击 .md 的文件关联」。
+> 最后更新：v0.4.0 发布前——导航（文件树键盘、跳标题、粘性标题、可点引用、日志错误刻度）、阅读舒适度（缩放 / 折行 / 查找选项）、会话恢复，以及此前的草稿模式与文件关联。
 
 ---
 
@@ -23,12 +23,10 @@ VS Code 一致）、`Ctrl+P` 接受任意完整路径、裸跑 `mdv` 回到上�
 
 ```
 仓库      git@github.com:wuxuef2/mdv-viewer.git   (public, MIT)
-HEAD      main = v0.3.0 之后 8 个功能提交（标签右键的复制路径 / 复制相对路径 / 打开所在目录；
-          快速打开接受完整路径；裸跑回到上次的目标；侧栏文件树 + 模糊快速打开；新建文件 + 草稿模式；
-          文件关联 --register），`git log -3` 看具体
+HEAD      main = v0.4.0 的内容（v0.3.0 之后 10 个提交：导航 + 阅读舒适度 + 会话恢复三块新功能，
+          加上之前的标签右键、完整路径、回到上次目标、文件树、草稿模式、文件关联），`git log -3` 看具体
+标签      v0.1.0 -> 79a534d   v0.2.0 -> 056c663   v0.3.0 -> 7570301   v0.4.0 -> 见 `git tag`
 提交数    以 `git rev-list --count HEAD` 为准（v0.3.0 发布时是 68；别在文档里写死，写完就过时）
-标签      v0.1.0 -> 79a534d   v0.2.0 -> 056c663   v0.3.0 -> 7570301（都已推送）
-测试      142 通过（core 100 + app 42），`cargo test` 干净
 release   v0.3.0 已发布 https://github.com/wuxuef2/mdv-viewer/releases/tag/v0.3.0
           资产 mdv-v0.3.0-win64.zip (2,753,038 B, sha256 F0192214C03CDA07…)
           + 同名 .sha256；回下载的 zip 与 dist/ 逐字节相同，release 页匿名可访问
@@ -80,6 +78,15 @@ v0.3.0 的另一半（diff 变成标签）在当时那个提交里验证过：`m
 | 双击 .md（注册表布局） | GUI/Shell：把 `register_plan` 的命令原样用 pwsh 重放（Medium IL），再 `cmd /c start "" sample.mdvtest` 走 ShellExecute → mdv 带着该文件启动、标题 `assoc probe — mdv`、面包屑 `sample.mdvtest`、内容渲染（截图）；说明 ProgID/命令/`OpenWithProgids`/`SupportedTypes` 的形状是对的 |
 | `--register` 的 argv | 单测（`args_for`：`/ve`、`/d` 里的引号是一个 argv、`REG_NONE` 空值、delete 两种形式）；`--register` 的**成功路径本环境跑不了**：DSH 沙箱把子进程降到 Low IL，`reg add` 一律拒绝访问（同一命令在 pwsh 里成功），失败路径已验证会打印并 exit 1 |
 | 无黑框 | GUI：`Start-Process` 启动后 EnumWindows 里**没有任何 ConsoleWindowClass**；`mdv --help` / `--version` 在终端里照常出字 |
+| 引用可点 | GUI：`refs.md` 里 `sample.rs:4`（行内代码）和正文里的 `sample.rs:1` 都渲染成 accent 色的链接；`http://example.com:8080/x` 和 `12:30` 没有变成引用；点 `sample.rs:4` → 新标签打开 `sample.rs` 并停在那一行（截图），`a.ref` 的点击只发一次 `open-ref` |
+| 粘性标题 | GUI：DESIGN.md 按两下 `d`，面包屑下方出现 `mdv — a Markdown reader… › 1. Too heavy…`；日志/源码/diff 里不出现（截图对比） |
+| 跳标题 | GUI：`Ctrl+Shift+O` 输入 `arch` 只剩两条（`5. Architecture L123`、`6.7 Sidebar… L188`），Enter 跳到该标题 |
+| 文件树键盘 | GUI：`Ctrl+Shift+E` → 三次 ↓ 把光标移到 README.zh-CN.md（`.sel` 环），正文不滚动；`^+e` 不再误触草稿模式（曾因为 Ctrl+E 判断没排 Shift 而踩到） |
+| 缩放 | GUI：`Ctrl+=` → toast「缩放 110%」、全页变大、配置里 `zoom: 110`；再按 → 120；`Ctrl+0` 回 100 |
+| 折行 | GUI：`Alt+Z` → 配置 `wrap: true`，工具栏 ↵ 点亮 |
+| 查找选项 | GUI：`Ctrl+F` 输入 `the` 后 `Alt+C`+`Alt+W`，两个按钮点亮、计数变 `1 / 132` |
+| 日志刻度 + F8 | GUI：200 行日志里 3 个 ERROR + 2 个 WARN → 滚动条右缘 5 根刻度；F8 依次跳到 37 / 60（toast 报行号），位置游标不会卡在同一个刻度上 |
+| 会话恢复 | GUI：`mdv refs.md sample.rs` → 配置写出 `session: [refs.md, sample.rs]`；杀进程后裸跑 → 两个标签都回来 |
 | 文件树 | GUI：从左侧栏展开 `crates` → `core` → `src`（三层），点 `inbox.rs` 开成源码标签、面包屑是 `crates/core/src/inbox.rs`、该行高亮；新建一个根目录文件 → 树自动出现该行并带未读点（截图两次） |
 | 模糊快速打开 | GUI：`Ctrl+P` 粘 `plrs` → 命中 `plain.rs` / `build.rs` / `single.rs` / `plainview.rs`，命中字符高亮、目录显示为 root 相对路径 |
 
@@ -126,6 +133,15 @@ v0.3.0 的另一半（diff 变成标签）在当时那个提交里验证过：`m
 | 复制 | 代码块悬停 ⧉、`y` 引用选区、行号点击（日志/源码/diff） | 剪贴板 + toast |
 | 新建文件 / 草稿 | **Ctrl+N**（或侧栏「文件」右边的 +）→ 输名字回车 | 在建到**扫描根**；自动补 `.md`；重名则打开不清空；建好即进草稿模式 |
 | 草稿模式 | **Ctrl+E** 或面包屑上的「编辑 / 完成」 | 原文 Markdown 在 textarea 里；`Ctrl+S` 保存、停手 1.2s 自动保存；只有 Markdown 标签能写，日志/源码/diff 不行 |
+| 跳到标题 | **Ctrl+Shift+O**：边打边过滤大纲，Enter 跳到那一段 | 大纲已在内存里，过滤在前端做；每行右侧是行号 |
+| 粘性标题 | 滚动时当前标题钉在面包屑下方（父级可点） | 只在 Markdown 里显示：日志/源码/diff 的大纲是「一行一个」，钉住的不是「小节」 |
+| 引用可点 | 报告里的 `path:line` 是链接，点了开文件并定位 | 行内代码/表格/正文都认，`pre` 里不认，`http://host:8080` 不算；解析顺序 扫描根 → 文档目录 → cwd |
+| 日志错误刻度 | 滚动条右缘的红色/琥珀刻度 + **F8 / Shift+F8** 逐个跳 | 刻度位置由真实行位置量出来（不是按行号比例），点击跳到那一行 |
+| 缩放 | **Ctrl+= / Ctrl+- / Ctrl+0**，80–200%，记在配置里 | `webview.zoom()` 全页缩放；WebView2 的浏览器加速键本来就关了，不会双重缩放 |
+| 代码折行 | **Alt+Z** 或工具栏 ↵，记在配置里 | 默认关（保持原始列宽）；只影响 `pre` 代码块 |
+| 查找选项 | **Alt+C / Alt+W / Alt+R**（区分大小写 / 全词 / 正则） | 全词只在两端是单词字符时加 `\b`；正则写错显示「正则无效」 |
+| 会话恢复 | 裸跑 `mdv` 把上次开着的所有标签打开 | 存在配置 `session` 里；文件被删就跳过；`last` 仍作为单目标兜底 |
+| 最近文件 | `Ctrl+P` 空查询先列最近读过的（最多 8 个） | 存在配置 `recent` 里，绝对路径，重复打开只前移不重复 |
 | 双击 .md | `mdv --register`（`--unregister` 撤销，`--ext` 换后缀） | 写 `HKCU\Software\Classes`（ProgID + 打开命令 + `OpenWithProgids`），不需要管理员；登记运行它的那个 exe；有 `UserChoice` 时只进「打开方式」，要用户点一次「始终使用」 |
 | 文件树 | **左侧栏**：点目录展开、点文件打开 | 一次列一层，任意深度；目录在前按名排序；报告未读打点；磁盘变化自动重列；源码/日志同样是行 | 绝对路径 + 相对扫描根的路径（都是正斜杠；根之外退回绝对路径，根自身给 `.`）；`explorer /select,` 打开并选中文件；仓库标签指向仓库本身 |
 | 文件树 | 左侧栏，点目录展开、点文件打开 | 一次列一层（任意深度）；目录在前、按名排序；报告"上次看过之后又改过"打未读点；磁盘变化（防抖后）自动重列；源码/日志同样是行 |
@@ -312,6 +328,16 @@ v0.3.0 的另一半（diff 变成标签）在当时那个提交里验证过：`m
     **DSH 沙箱里验证不了写注册表**：工具进程是 Medium IL，但它启动的进程是 **Low IL**（`whoami /groups` 里是
     `Mandatory Label\Low`），Low IL 下跑 `reg add` 一律「拒绝访问」——所以本轮是用 pwsh（Medium）把计划里的命令原样
     重放、再用 `cmd /c start` 走 ShellExecute 验证的端到端；`--register` 自己的成功路径只能由用户在正常桌面里跑。
+23. **导航三件套**：`Ctrl+Shift+O` 的过滤在前端（大纲本来就在内存里，几条到几十条，不值得一次 IPC）；
+    粘性标题只在 **Markdown** 里显示——日志/源码/diff 的大纲是「一行一个」，钉住的会是噪音；
+    它的位置用 `#pinbar`（`position: sticky` + 负 margin）浮在正文上，不占布局，所以跳动时会重新算 `pinned` 偏移。
+24. **引用解析**：`open-ref` 依次试 扫描根 → 文档目录 → cwd，找到第一个存在的文件；找不到就 toast。
+    前端链接化（`linkifyRefs`）挂在 `decorate()` 上，所以增量 patch 新增的块自动带上；
+    `pre` 里不链接化是刻意的：围栏里的路径是文本。行定位靠 `open_js` 里多发的 `lineStarts`（每块的首末行），
+    源码/日志则直接用 `.plno[data-line]`。
+25. **缩放与折行进配置**（`zoom` / `wrap`），会话与最近文件同理（`session` / `recent`）。
+    这些是「下次打开还想保持」的偏好，和 `lang`/`theme` 一类；写配置的时机是变更时，不加定时器。
+    `zoom` 越过 `webview.zoom()` 是因为全页缩放才是读中文该有的行为，浏览器自己的 Ctrl+± 早就被关了（会双重缩放）。
 
 ---
 
@@ -319,7 +345,7 @@ v0.3.0 的另一半（diff 变成标签）在当时那个提交里验证过：`m
 
 ```powershell
 $env:PATH = "$env:USERPROFILE\.cargo\bin;$env:PATH"   # cargo 不在默认 PATH
-cargo test                        # 期望 142 通过（100 + 42）
+cargo test                        # 期望 144 通过（100 + 44）
 node --check web/app.js
 node --check web/i18n.js
 node --check web/theme.js
