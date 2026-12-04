@@ -15,6 +15,7 @@
     <div id="tabtools">
       <button id="btn-quick" data-i18n="btn.quickTitle" data-i18n-attr="title"><span data-i18n="btn.quick">⌕ 打开</span></button>
       <button id="btn-side" data-i18n="btn.sideTitle" data-i18n-attr="title"><span data-i18n="btn.side">☰ 大纲</span></button>
+      <button id="btn-wrap" data-i18n="btn.wrapTitle" data-i18n-attr="title">↵</button>
       <button id="btn-theme" class="on">☾</button>
       <button id="btn-lang" class="on">中文</button>
     </div>
@@ -29,7 +30,7 @@
       <input id="new-name" type="text" autocomplete="off" spellcheck="false"
              data-i18n="tree.newName" data-i18n-attr="placeholder"
              placeholder="新文件名（自动补 .md，Enter 新建，Esc 取消）" hidden>
-      <nav id="tree"></nav>
+      <nav id="tree" tabindex="0"></nav>
       <div class="side-head" id="head-outline" data-i18n="side.outline">大纲</div>
       <nav id="outline"></nav>
     </aside>
@@ -43,6 +44,7 @@
           <button id="btn-edit" hidden data-i18n="edit.toggleTitle" data-i18n-attr="title"><span data-i18n="edit.toggle">编辑</span></button>
         </span>
       </div>
+      <div id="pinbar" hidden></div>
       <article id="doc" class="prose"></article>
       <textarea id="editor" hidden spellcheck="false"
                 data-i18n="edit.placeholder" data-i18n-attr="placeholder"
@@ -63,10 +65,14 @@
 
   <div id="dropzone" hidden><span data-i18n="drop.hint">松开即可打开 / Drop to open</span></div>
 
+  <div id="ruler" hidden></div>
   <div id="find" hidden>
     <input id="find-input" type="text" autocomplete="off" spellcheck="false"
            data-i18n="find.placeholder" data-i18n-attr="placeholder"
            placeholder="在文档中查找…">
+    <button id="find-case" class="fopt" title="区分大小写 (Alt+C)">Aa</button>
+    <button id="find-word" class="fopt" title="全词匹配 (Alt+W)">ab</button>
+    <button id="find-regex" class="fopt" title="正则表达式 (Alt+R)">.*</button>
     <span id="find-count"></span>
     <button id="find-prev" data-i18n="find.prev" data-i18n-attr="title">↑</button>
     <button id="find-next" data-i18n="find.next" data-i18n-attr="title">↓</button>

@@ -12,7 +12,7 @@
 
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicUsize, Ordering};
 use std::sync::Mutex;
 
 /// A concrete language to render in.
@@ -146,6 +146,25 @@ static THEME: AtomicU8 = AtomicU8::new(0);
 /// Where the last launch pointed, so a bare `mdv` lands there again. A path rather
 /// than a small integer, so it is a mutex instead of another atomic.
 static LAST: Mutex<Option<PathBuf>> = Mutex::new(None);
+/// Files opened recently, most recent first, for quick open's empty query.
+static RECENT: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+/// Page zoom in percent: a reader's font size, remembered like the theme.
+static ZOOM: AtomicUsize = AtomicUsize::new(100);
+/// Whether long code lines wrap. Off by default: a reader of code wants the columns
+/// the author typed, and Alt+Z is there for the lines longer than the window.
+static WRAP: AtomicBool = AtomicBool::new(false);
+/// The tabs that were open when the window last closed, so a bare `mdv` puts the
+/// reading back the way it was.
+static SESSION: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+
+/// How many recent files to keep: enough to cover a working session, few enough to
+/// stay out of the way of the catalog.
+const RECENT_LIMIT: usize = 8;
+
+/// Zoom bounds in percent. Below 80 the article is unreadable, above 200 it is a
+/// magnifying glass.
+pub const MIN_ZOOM: usize = 80;
+pub const MAX_ZOOM: usize = 200;
 
 /// Map the system locale to one of our two languages. Anything not Chinese
 /// falls back to English.
@@ -179,6 +198,10 @@ pub fn load() {
     apply_lang(cfg.lang);
     THEME.store(cfg.theme.as_u8(), Ordering::Relaxed);
     *last_slot() = cfg.last.map(PathBuf::from);
+    *recent_slot() = cfg.recent.into_iter().map(PathBuf::from).collect();
+    ZOOM.store(cfg.zoom.clamp(MIN_ZOOM, MAX_ZOOM), Ordering::Relaxed);
+    WRAP.store(cfg.wrap, Ordering::Relaxed);
+    *session_slot() = cfg.session.into_iter().map(PathBuf::from).collect();
 }
 
 /// Switch preference, persist it, return the language now in effect.
@@ -235,6 +258,76 @@ fn last_slot() -> std::sync::MutexGuard<'static, Option<PathBuf>> {
     LAST.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
+/// Files opened recently, most recent first. Quick open shows these before the rest of
+/// the catalog when nothing has been typed yet.
+pub fn recent_paths() -> Vec<PathBuf> {
+    recent_slot().clone()
+}
+
+/// Move a file to the front of the recent list and persist it.
+pub fn remember_recent(path: &Path) {
+    {
+        // Dropped before `save()`: it reads this state back, and the lock is not
+        // reentrant.
+        let mut slot = recent_slot();
+        slot.retain(|p| p != path);
+        slot.insert(0, path.to_path_buf());
+        slot.truncate(RECENT_LIMIT);
+    }
+    save();
+}
+
+fn recent_slot() -> std::sync::MutexGuard<'static, Vec<PathBuf>> {
+    RECENT.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// The zoom a reader gets when nothing has been chosen yet.
+fn default_zoom() -> usize {
+    100
+}
+
+pub fn zoom() -> usize {
+    ZOOM.load(Ordering::Relaxed)
+}
+
+/// The files that were open, in tab order.
+pub fn session_paths() -> Vec<PathBuf> {
+    session_slot().clone()
+}
+
+/// Record the open tabs. Written only when the list actually changed: every tab
+/// switch would otherwise rewrite the config file.
+pub fn set_session(paths: &[PathBuf]) {
+    {
+        let mut slot = session_slot();
+        if *slot == paths {
+            return;
+        }
+        *slot = paths.to_vec();
+    }
+    save();
+}
+
+fn session_slot() -> std::sync::MutexGuard<'static, Vec<PathBuf>> {
+    SESSION.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+pub fn wrap() -> bool {
+    WRAP.load(Ordering::Relaxed)
+}
+
+pub fn set_wrap(on: bool) {
+    WRAP.store(on, Ordering::Relaxed);
+    save();
+}
+
+/// Persist a zoom level, clamped, so a broken config or a stray message cannot leave
+/// the window unreadable.
+pub fn set_zoom(level: usize) {
+    ZOOM.store(level.clamp(MIN_ZOOM, MAX_ZOOM), Ordering::Relaxed);
+    save();
+}
+
 #[derive(Debug, Default, Serialize, Deserialize)]
 struct Config {
     #[serde(default)]
@@ -246,6 +339,18 @@ struct Config {
     /// existed, hence the default.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     last: Option<String>,
+    /// Files opened recently, most recent first, for quick open's empty query.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    recent: Vec<String>,
+    /// Page zoom in percent, missing from configs written before it existed too.
+    #[serde(default = "default_zoom")]
+    zoom: usize,
+    /// Whether long code lines wrap; off unless it was turned on.
+    #[serde(default)]
+    wrap: bool,
+    /// The tabs that were open, in order, for session restore.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    session: Vec<String>,
 }
 
 fn save() {
@@ -253,6 +358,16 @@ fn save() {
         lang: pref(),
         theme: theme(),
         last: last_path().map(|p| p.display().to_string()),
+        recent: recent_paths()
+            .iter()
+            .map(|p| p.display().to_string())
+            .collect(),
+        zoom: zoom(),
+        wrap: wrap(),
+        session: session_paths()
+            .iter()
+            .map(|p| p.display().to_string())
+            .collect(),
     }) {
         Ok(j) => j,
         Err(_) => return,
@@ -295,6 +410,8 @@ pub fn t(key: &str) -> &'static str {
         (Lang::En, "toast.nameInvalid") => "A file name cannot be empty or contain a path separator",
         (Lang::Zh, "toast.newFileFailed") => "新建文件失败",
         (Lang::En, "toast.newFileFailed") => "Could not create the file",
+        (Lang::Zh, "toast.refMissing") => "找不到这个引用指向的文件",
+        (Lang::En, "toast.refMissing") => "That reference points at a file that is not here",
         (Lang::Zh, "toast.editOnlyMarkdown") => "只有 Markdown 文档能这样改",
         (Lang::En, "toast.editOnlyMarkdown") => "Only Markdown documents can be edited here",
         (Lang::Zh, "toast.copyFailed") => "复制失败（剪贴板不可用）",
@@ -405,6 +522,7 @@ mod tests {
             "toast.saveFailed",
             "toast.nameInvalid",
             "toast.newFileFailed",
+        "toast.refMissing",
             "toast.editOnlyMarkdown",
             "toast.mermaidFailed",
             "toast.noClosedTab",
@@ -474,6 +592,32 @@ mod tests {
 
         set_theme(ThemePref::Auto);
         set_pref(LangPref::Auto);
+    }
+
+    #[test]
+    fn recents_are_newest_first_deduped_and_bounded() {
+        let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+
+        for i in 0..RECENT_LIMIT + 3 {
+            remember_recent(Path::new(&format!(r"C:\r\{i}.md")));
+        }
+        let recent = recent_paths();
+        assert_eq!(recent.len(), RECENT_LIMIT, "the list is capped");
+        assert_eq!(
+            recent[0],
+            PathBuf::from(format!(r"C:\r\{}.md", RECENT_LIMIT + 2)),
+            "the newest open is first"
+        );
+
+        // Reopening an old file moves it up instead of duplicating it
+        let again = format!(r"C:\r\{}.md", RECENT_LIMIT + 1);
+        remember_recent(Path::new(&again));
+        let recent = recent_paths();
+        assert_eq!(recent[0], PathBuf::from(&again));
+        assert_eq!(
+            recent.iter().filter(|p| **p == PathBuf::from(&again)).count(),
+            1
+        );
     }
 
     #[test]

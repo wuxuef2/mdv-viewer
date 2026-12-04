@@ -108,6 +108,15 @@ impl Tab {
         }
     }
 
+    /// Line ranges of the blocks, for a Markdown tab. The other views address a line by
+    /// its number in the pane, so they need nothing here.
+    fn block_lines(&self) -> Option<Vec<[u32; 2]>> {
+        match &self.content {
+            TabContent::Markdown(d) => Some(d.blocks.iter().map(|b| [b.line_start, b.line_end]).collect()),
+            _ => None,
+        }
+    }
+
     fn outline(&self) -> &[mdv_core::OutlineItem] {
         match &self.content {
             TabContent::Markdown(d) => &d.outline,
@@ -401,12 +410,20 @@ fn main() -> Result<()> {
     // folder, whose newest report is then opened exactly as `mdv <folder>` would.
     // `--diff` alone is still only the repository view, so it never borrows one.
     if args.is_empty() && !cli.diff {
-        match remembered_target() {
-            // Already remembered; rewriting it would be a no-op write on every launch
-            Some(prev) => args.push(prev),
-            // First launch, or the remembered path has since been deleted or
-            // renamed: this folder is the target now.
-            None => remember_target(&[]),
+        // The tabs that were open last time, if they are still there: a reader who
+        // closed the window on four reports wants those four back, not the one the
+        // last `mdv report.md` happened to name.
+        let session: Vec<PathBuf> = i18n::session_paths().into_iter().filter(|p| p.is_file()).collect();
+        if !session.is_empty() {
+            args = session;
+        } else {
+            match remembered_target() {
+                // Already remembered; rewriting it would be a no-op write on every launch
+                Some(prev) => args.push(prev),
+                // First launch, or the remembered path has since been deleted or
+                // renamed: this folder is the target now.
+                None => remember_target(&[]),
+            }
         }
     }
 
@@ -464,6 +481,11 @@ fn main() -> Result<()> {
     for p in &opened {
         app.mark_seen(p);
     }
+    // The tabs of this launch are the session the next bare launch restores
+    remember_session(&app);
+    for p in &opened {
+        i18n::remember_recent(&absolute_path(p));
+    }
 
     let mut builder = EventLoopBuilder::<UserEvent>::with_user_event();
     let event_loop = builder.build();
@@ -507,8 +529,9 @@ fn main() -> Result<()> {
             }
             _ => false,
         })
-        // Disable WebView2 browser accelerators (Ctrl+P prints, F5 reloads...):
-        // otherwise they are swallowed before the page sees them. This is an app, not a browser.
+        // Disable WebView2 browser accelerators (Ctrl+P prints, F5 reloads, Ctrl+= is
+        // the browser's own page zoom...): otherwise they are swallowed before the page
+        // sees them. This is an app, not a browser, and zoom is ours to own.
         .with_ipc_handler(move |req| {
             let _ = ipc_proxy.send_event(UserEvent::Ipc(req.body().clone()));
         });
@@ -598,6 +621,9 @@ fn main() -> Result<()> {
             app.open(path.to_path_buf());
             spawn_watch(app, changed_proxy.clone(), path);
             app.mark_seen(path);
+            // Quick open's first screen: what you were reading before the catalog
+            i18n::remember_recent(&absolute_path(path));
+            remember_session(app);
             push(&webview, &state_js(app));
             push(&webview, &open_js(app));
             window.set_title(&window_title(app));
@@ -701,6 +727,10 @@ fn main() -> Result<()> {
                 match value.get("cmd").and_then(|c| c.as_str()) {
                     Some("ready") => {
                         push(&webview, &format!("window.mdv.lang({}, {})", js_string(i18n::lang().code()), js_string(i18n::pref().code())));
+                        // The zoom the last session left behind, applied before the first paint
+                        let _ = webview.zoom(i18n::zoom() as f64 / 100.0);
+                        push(&webview, &format!("window.mdv.zoom({})", i18n::zoom()));
+                        push(&webview, &format!("window.mdv.wrap({})", i18n::wrap()));
                         // Before the first document: a grey-then-colour flash is worse
                         // than waiting 10ms for the highlighter once.
                         if let Some(hl) = web::highlight_js() {
@@ -723,7 +753,9 @@ fn main() -> Result<()> {
                     Some("activate") => {
                         if let Some(id) = value.get("id").and_then(|v| v.as_u64()) {
                             app.activate(id);
+                            remember_session(&app);
                             if let Some(p) = app.active_tab().map(|t| t.path().to_path_buf()) {
+
                                 app.mark_seen(&p);
                             }
                             push(&webview, &state_js(&app));
@@ -735,7 +767,9 @@ fn main() -> Result<()> {
                     Some("close") => {
                         if let Some(id) = value.get("id").and_then(|v| v.as_u64()) {
                             app.close(id);
+                            remember_session(&app);
                             push(&webview, &state_js(&app));
+
                             if !app.tabs.is_empty() {
                                 push(&webview, &open_js(&app));
                             }
@@ -853,18 +887,37 @@ fn main() -> Result<()> {
                         // index. It sits first, so Enter opens it without moving anything.
                         let typed = inbox::resolve_query_path(q, &working_dir());
 
-                        let mut items: Vec<serde_json::Value> = Vec::new();
+                        // Rows first as paths, so one file cannot be listed twice: the
+                        // typed path is absolute, the catalog kept it relative, and the
+                        // recent list is absolute too.
+                        let mut rows: Vec<(PathBuf, Vec<usize>)> = Vec::new();
+                        let mut seen: HashSet<String> = HashSet::new();
+                        let mut push_row = |path: &Path, positions: Vec<usize>| {
+                            if seen.insert(path_key(path)) {
+                                rows.push((path.to_path_buf(), positions));
+                            }
+                        };
+
                         if let Some(path) = &typed {
-                            items.push(quick_item(&app.root, path, &[]));
+                            push_row(path, Vec::new());
+                        }
+                        // Nothing typed yet: the files you were reading come before the
+                        // catalog's own order, which is a whole tree you have not seen
+                        if q.trim().is_empty() {
+                            for path in i18n::recent_paths() {
+                                if path.is_file() {
+                                    push_row(&path, Vec::new());
+                                }
+                            }
                         }
                         for hit in inbox::match_paths(&app.catalog, &app.labels, q, 40) {
-                            // The same file must not be listed twice: the typed path is
-                            // absolute, the catalog kept it relative to the scan root.
-                            if typed.as_ref().map(|t| same_file(t, hit.path)).unwrap_or(false) {
-                                continue;
-                            }
-                            items.push(quick_item(&app.root, hit.path, &hit.positions));
+                            push_row(hit.path, hit.positions.clone());
                         }
+
+                        let items: Vec<serde_json::Value> = rows
+                            .iter()
+                            .map(|(path, positions)| quick_item(&app.root, path, positions))
+                            .collect();
                         push(
                             &webview,
                             &format!("window.mdv.quick({})", js_of(&items)),
@@ -899,6 +952,64 @@ fn main() -> Result<()> {
                         let lang = i18n::set_pref(pref);
                         push(&webview, &format!("window.mdv.lang({}, {})", js_string(lang.code()), js_string(i18n::pref().code())));
                         window.set_title(&window_title(&app));
+                    }
+
+                    // A `path:line` reference in a report: open that file here and land on
+                    // that line. Relative references are tried against the scan root, then
+                    // the document's own folder, then the working directory -- in that
+                    // order, because that is how a report most often writes them.
+                    Some("open-ref") => {
+                        let raw = value.get("path").and_then(|v| v.as_str()).unwrap_or_default();
+                        let line = value.get("line").and_then(|v| v.as_u64()).unwrap_or(0) as u32;
+                        let end = value
+                            .get("end")
+                            .and_then(|v| v.as_u64())
+                            .map(|n| n as u32)
+                            .unwrap_or(line);
+
+                        let mut candidates: Vec<PathBuf> = Vec::new();
+                        if Path::new(raw).is_absolute() {
+                            candidates.push(PathBuf::from(raw));
+                        } else {
+                            candidates.push(app.root.join(raw));
+                            if let Some(dir) = app.active_tab().map(|t| t.path().parent()) {
+                                if let Some(dir) = dir {
+                                    candidates.push(dir.join(raw));
+                                }
+                            }
+                            candidates.push(working_dir().join(raw));
+                        }
+
+                        match candidates.into_iter().find(|p| p.is_file()) {
+                            Some(path) => {
+                                reveal(&mut app, &path);
+                                push(
+                                    &webview,
+                                    &format!("window.mdv.gotoLine({line}, {end})"),
+                                );
+                            }
+                            None => push(
+                                &webview,
+                                &format!(
+                                    "window.mdv.toast({})",
+                                    js_string(i18n::t("toast.refMissing"))
+                                ),
+                            ),
+                        }
+                    }
+                    // Alt+Z: long code lines either wrap or keep the columns they were
+                    // written in, and the choice outlives the window
+                    Some("wrap") => {
+                        i18n::set_wrap(value.get("on").and_then(|v| v.as_bool()).unwrap_or(false));
+                    }
+                    // Ctrl+= and Ctrl+-: one page scale for the whole window, so the
+                    // article, the tree and the crumb stay in proportion.
+                    Some("zoom") => {
+                        let level = value.get("level").and_then(|v| v.as_u64()).unwrap_or(100);
+                        let level = (level as usize).clamp(i18n::MIN_ZOOM, i18n::MAX_ZOOM);
+                        if webview.zoom(level as f64 / 100.0).is_ok() {
+                            i18n::set_zoom(level);
+                        }
                     }
 
                     Some("set-theme") => {
@@ -1162,6 +1273,12 @@ fn tree_js(app: &App, rel: &str) -> String {
 }
 
 /// Full contents of the active tab.
+/// The first line of every block of a Markdown document; empty for the other views,
+/// which address lines directly.
+fn line_starts(t: &Tab) -> Vec<[u32; 2]> {
+    t.block_lines().unwrap_or_default()
+}
+
 fn open_js(app: &App) -> String {
     let Some(t) = app.tabs.get(app.active) else {
         return String::from("window.mdv.empty()");
@@ -1185,6 +1302,9 @@ fn open_js(app: &App) -> String {
         "outline": t.outline(),
         "plain": matches!(t.content, TabContent::Plain(_)),
         "code": t.is_code(),
+        // Where each block starts, so "src/x.rs:142" in a report can land on the block
+        // that line is in. Sent every time: it is one number per block.
+        "lineStarts": line_starts(t),
     });
 
     // The summary line is what makes a diff view a diff view for the frontend; its
@@ -1259,6 +1379,14 @@ fn absolute_path(p: &Path) -> PathBuf {
 /// path the scan built, so a plain `==` would open one file as two tabs. Comparing
 /// the canonical forms settles it; a path that cannot be canonicalised (it does not
 /// exist) is only equal to the very same string.
+/// A path in the one form that can be compared cheaply: absolute, forward slashes.
+///
+/// `same_file` canonicalises, which is the right answer for two tabs and far too
+/// expensive for the dozens of rows a keystroke walks.
+fn path_key(p: &Path) -> String {
+    display_path(&absolute_path(p))
+}
+
 fn same_file(a: &Path, b: &Path) -> bool {
     if a == b {
         return true;
@@ -1430,6 +1558,18 @@ fn tab_for(app: &App, id: Option<u64>) -> Option<&Tab> {
 ///
 /// Sharing a report usually ends with attaching it to a chat, and finding it by hand
 /// in a deep tree is the slow half of that.
+/// Write the open tabs down so the next bare launch can put them back. Diff views are
+/// not part of it: they are a repository, not a file, and re-opening one is `--diff`.
+fn remember_session(app: &App) {
+    let paths: Vec<PathBuf> = app
+        .tabs
+        .iter()
+        .filter(|t| !matches!(t.content, TabContent::Diff(_)))
+        .map(|t| absolute_path(t.path()))
+        .collect();
+    i18n::set_session(&paths);
+}
+
 fn reveal_in_folder(path: &Path) -> bool {
     // Explorer resolves a relative path against its own working directory, not ours
     let path = absolute_path(path);

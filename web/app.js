@@ -23,6 +23,8 @@
   const relpathEl = document.getElementById("relpath");
   const revEl = document.getElementById("rev");
   const posEl = document.getElementById("pos");
+  const pinEl = document.getElementById("pinbar");
+  const rulerEl = document.getElementById("ruler");
   const jumpEl = document.getElementById("jump");
   const jumpN = document.getElementById("jumpN");
   const toastEl = document.getElementById("toast");
@@ -33,6 +35,7 @@
   const btnSide = document.getElementById("btn-side");
   const dropzoneEl = document.getElementById("dropzone");
   const editorEl = document.getElementById("editor");
+  const btnWrap = document.getElementById("btn-wrap");
   const btnEdit = document.getElementById("btn-edit");
   const btnNew = document.getElementById("btn-new");
   const newNameEl = document.getElementById("new-name");
@@ -43,7 +46,8 @@
   let els = [];              // DOM nodes mirroring the backend's block sequence
   let tabs = [];             // [{id,title,path,rev,streaming}]
   let activeTab = 0;
-  let outline = [];          // [{level,text,line,block}]
+  let outline = [];    // [{level,text,line,block}]
+  let lineStarts = []; // [start,end] per block, for path:line references
   let docPath = "";
   let stick = true;
   let pending = 0;           // updates accumulated since follow mode was left
@@ -137,6 +141,201 @@
     return el;
   }
 
+  /* ==================== path:line references ==================== */
+
+  // A report says "the retry lives in services/pay/retry.go:142". That is the one place
+  // where reading turns into jumping, so it is a link: click it and the file opens here
+  // with the line marked.
+  const REF_RE = /@?[A-Za-z0-9_.\-\/\\]+\.[A-Za-z0-9]{1,8}:\d{1,6}(?:[-\u2013]\d{1,6})?/g;
+
+  function linkifyRefs(root) {
+    if (!root) return;
+    // Code blocks are text to be read exactly as written, and links are already links
+    const nodes = [];
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+      acceptNode(node) {
+        const p = node.parentElement;
+        if (!p || !node.nodeValue || node.nodeValue.length < 4) return NodeFilter.FILTER_REJECT;
+        if (p.closest("pre, a, .ref, .mermaid, script, style")) return NodeFilter.FILTER_REJECT;
+        return NodeFilter.FILTER_ACCEPT;
+      },
+    });
+    while (walker.nextNode()) nodes.push(walker.currentNode);
+
+    for (const node of nodes) {
+      const text = node.nodeValue;
+      const pieces = [];
+      let last = 0;
+      let found = false;
+      REF_RE.lastIndex = 0;
+      let m;
+      while ((m = REF_RE.exec(text))) {
+        const start = m.index;
+        const before = start > 0 ? text[start - 1] : "";
+        // Only whole references: not the tail of a URL, an identifier or a word
+        if (before && /[\w@\/\\:.\-]/.test(before)) continue;
+        if (/^[a-z]+:\/\//i.test(m[0])) continue;
+        found = true;
+        pieces.push(text.slice(last, start));
+        const link = document.createElement("a");
+        link.className = "ref";
+        link.href = "#";
+        const markup = m[0];
+        const at = markup.lastIndexOf(":");
+        const path = markup.slice(0, at).replace(/^@/, "");
+        const range = markup.slice(at + 1).split(/[-\u2013]/);
+        link.dataset.path = path;
+        link.dataset.line = range[0];
+        if (range[1]) link.dataset.end = range[1];
+        link.textContent = markup;
+        link.title = TF("ref.open", { path: path, line: range[0] });
+        pieces.push(link);
+        last = start + markup.length;
+      }
+      if (!found) continue;
+
+      pieces.push(text.slice(last));
+      const frag = document.createDocumentFragment();
+      for (const piece of pieces) {
+        frag.appendChild(typeof piece === "string" ? document.createTextNode(piece) : piece);
+      }
+      node.parentNode.replaceChild(frag, node);
+    }
+  }
+
+  /* ==================== error marks on the scroller ==================== */
+
+  // A 10MB log is skimmed by hunting for the red lines. The outline lists them; the
+  // scrollbar shows where they are, which is the part that cannot be skimmed.
+  let marks = []; // [{ratio, line, err}]
+
+  function rebuildMarks() {
+    marks = [];
+    markIdx = -1;
+    markScroll = -1;
+    if (!rulerEl) return;
+    const bad = docEl.querySelectorAll(".pline.plog-err, .pline.plog-warn");
+    const total = scroller.scrollHeight;
+    if (!bad.length || !total) {
+      rulerEl.hidden = true;
+      rulerEl.replaceChildren();
+      return;
+    }
+
+    const box = scroller.getBoundingClientRect();
+    const base = box.top - scroller.scrollTop;
+    bad.forEach((row) => {
+      const no = row.querySelector(".plno");
+      if (!no) return;
+      const y = row.getBoundingClientRect().top - base;
+      marks.push({
+        ratio: Math.max(0, Math.min(1, y / total)),
+        line: Number(no.dataset.line) || 0,
+        err: row.classList.contains("plog-err"),
+      });
+    });
+
+    rulerEl.hidden = false;
+    rulerEl.style.top = box.top + "px";
+    rulerEl.style.height = box.height + "px";
+    paintMarks();
+  }
+
+  function paintMarks() {
+    const h = rulerEl.clientHeight || scroller.clientHeight;
+    const frag = document.createDocumentFragment();
+    for (const m of marks) {
+      const tick = document.createElement("div");
+      tick.className = "tick " + (m.err ? "err" : "warn");
+      tick.style.top = Math.round(m.ratio * h) + "px";
+      tick.title = TF("ruler.mark", { n: m.line });
+      tick.addEventListener("click", () => scrollToLine(m.line));
+      frag.appendChild(tick);
+    }
+    rulerEl.replaceChildren(frag);
+  }
+
+  /**
+   * F8 / Shift+F8: the next or previous marked line, wrapping around.
+   *
+   * The cursor is a position, not an index: jumping centres the target, so "the next
+   * mark below the top edge" would find the same one again. It is re-derived from the
+   * scroll position whenever the reader has scrolled away since the last jump.
+   */
+  let markIdx = -1;
+  let markScroll = -1; // where the scroll was right after the last jump
+
+  function stepMark(delta) {
+    if (!marks.length) return;
+    const moved = markIdx < 0 || Math.abs(scroller.scrollTop - markScroll) > 4;
+    if (moved) {
+      // Continue from what is on screen: the last mark whose line is above the top edge
+      const here = (scroller.scrollTop + 8) / (scroller.scrollHeight || 1);
+      markIdx = -1;
+      for (let i = 0; i < marks.length; i++) {
+        if (marks[i].ratio <= here) markIdx = i;
+        else break;
+      }
+    }
+    markIdx = (markIdx + delta + marks.length) % marks.length;
+    const mark = marks[markIdx];
+    scrollToLine(mark.line);
+    markScroll = scroller.scrollTop;
+    toast(TF("ruler.jump", { n: mark.line }));
+  }
+
+  /** Scroll to one line of the pane on screen and mark it. */
+  function scrollToLine(line) {
+    const no = document.querySelector('.plno[data-line="' + line + '"]');
+    if (!no) return;
+    const row = no.closest(".pline") || no.closest(".pblock") || no;
+    setStick(false);
+    row.scrollIntoView({ block: "center" });
+    flash(row, 1);
+  }
+
+  /** Land on a line of the document on screen: a row in the panes, a block in a report. */
+  function gotoLine(line, end) {
+    const n = Number(line) || 0;
+
+    if (document.body.classList.contains("plain-mode") || document.body.classList.contains("code-mode")) {
+      const row = document.querySelector('.plno[data-line="' + n + '"]');
+      if (!row) return;
+      const block = row.closest(".pblock") || row;
+      block.scrollIntoView({ block: "center" });
+      flash(block, Math.max(1, Math.min(200, (Number(end) || n) - n + 1)));
+      return;
+    }
+
+    // A Markdown report: find the block that line falls in
+    if (!lineStarts.length || !n) return;
+    let at = 0;
+    for (let i = 0; i < lineStarts.length; i++) {
+      const [start] = lineStarts[i];
+      if (start <= n) at = i;
+      else break;
+    }
+    gotoBlock(at);
+    flash(els[at], Math.max(1, Math.min(200, (Number(end) || n) - n + 1)));
+  }
+
+  /** Mark what was just opened, so the eye finds it without hunting. */
+  function flash(el, rows) {
+    if (!el) return;
+    el.classList.add("ref-target");
+    const first = el.querySelector(".plno");
+    if (first && rows > 1) {
+      const start = Number(first.dataset.line) || 0;
+      for (let i = 1; i < rows; i++) {
+        const next = document.querySelector('.plno[data-line="' + (start + i) + '"]');
+        if (next) (next.closest(".pblock") || next).classList.add("ref-target");
+      }
+    }
+    setTimeout(() => {
+      document.querySelectorAll(".ref-target").forEach((n) => n.classList.remove("ref-target"));
+    }, 1800);
+  }
+
   function decorate(el) {
     // Swap mermaid code blocks for a placeholder that shows the source until it renders
     el.querySelectorAll("pre > code.language-mermaid").forEach((code) => {
@@ -160,6 +359,7 @@
       const m = /(?:^|\s)language-([\w+#.-]+)/.exec(c.className || "");
       if (m) c.parentElement.dataset.lang = m[1];
     });
+    linkifyRefs(el);
 
     decorateDiff(el);
     highlightBlocks(el);
@@ -781,6 +981,8 @@
   // refresh only has to ask for the folders this side has already opened.
   const treeDirs = new Map(); // rel -> { loaded, expanded, nodes }
   let treeCurrent = "";       // rel of the open document, for the highlight
+  let treeSel = "";           // keyboard cursor: the row the arrow keys act on
+  let treeRowList = [];       // the rows on screen, in order, for those keys
 
   function treeDir(rel) {
     let dir = treeDirs.get(rel);
@@ -802,6 +1004,7 @@
   function renderTree() {
     const frag = document.createDocumentFragment();
     const root = treeDirs.get("");
+    treeRowList = [];
 
     if (!root || !root.loaded) return;
     if (!root.nodes.length) {
@@ -816,7 +1019,8 @@
   }
 
   // Rows are rebuilt rather than patched: a folder holds a handful of entries, and the
-  // expansion state lives in `treeDirs`, so a rebuild costs nothing visible.
+  // expansion state lives in `treeDirs`, so a rebuild costs nothing visible. The same
+  // walk records the rows on screen, which is what the arrow keys step through.
   function treeRows(parent, rel, depth) {
     const dir = treeDirs.get(rel);
     if (!dir) return;
@@ -832,10 +1036,12 @@
         "t-row" +
         (node.dir ? " dir" : "") +
         (node.unread ? " unread" : "") +
-        (node.rel === treeCurrent ? " current" : "");
+        (node.rel === treeCurrent ? " current" : "") +
+        (node.rel === treeSel ? " sel" : "");
       // Indentation belongs to the row, so the hover stripe covers the full width
       row.style.paddingLeft = 6 + depth * 13 + "px";
       if (node.path) row.title = node.path;
+      treeRowList.push({ rel: node.rel, dir: node.dir, expanded, parent: rel });
 
       const caret = document.createElement("span");
       caret.className = "t-caret";
@@ -855,6 +1061,7 @@
       }
 
       row.addEventListener("click", () => {
+        treeSel = node.rel;
         if (node.dir) toggleTreeDir(node.rel);
         else post({ cmd: "open", path: node.path });
       });
@@ -862,6 +1069,103 @@
       parent.appendChild(row);
       if (expanded) treeRows(parent, node.rel, depth + 1);
     }
+  }
+
+
+  /** Move the keyboard cursor to a row, keeping it on screen. */
+  function treeFocusRow(rel) {
+    treeSel = rel;
+    renderTree();
+    const at = treeRowList.findIndex((r) => r.rel === rel);
+    if (at >= 0) {
+      const row = treeEl.querySelectorAll(".t-row")[at];
+      if (row) row.scrollIntoView({ block: "nearest" });
+    }
+  }
+
+  /** Put the keyboard into the tree, starting from the open document. */
+  function treeFocus() {
+    if (!treeRowList.length) {
+      treeFocusRow(treeCurrent || "");
+      if (!treeRowList.length) return;
+    }
+    const start = treeRowList.some((r) => r.rel === treeSel)
+      ? treeSel
+      : treeRowList.some((r) => r.rel === treeCurrent)
+        ? treeCurrent
+        : treeRowList[0].rel;
+    treeFocusRow(start);
+    treeEl.focus();
+  }
+
+  // Arrow keys walk the rows, left and right fold and unfold, Enter opens -- the same
+  // keys the file list has in VS Code, minus the ones that mean nothing for a reader
+  treeEl.addEventListener("keydown", (e) => {
+    const at = treeRowList.findIndex((r) => r.rel === treeSel);
+    const here = at >= 0 ? treeRowList[at] : null;
+
+    switch (e.key) {
+      case "ArrowDown":
+        if (at + 1 < treeRowList.length) treeFocusRow(treeRowList[at + 1].rel);
+        break;
+      case "ArrowUp":
+        if (at > 0) treeFocusRow(treeRowList[at - 1].rel);
+        else if (at < 0 && treeRowList.length) treeFocusRow(treeRowList[0].rel);
+        break;
+      case "Home":
+        if (treeRowList.length) treeFocusRow(treeRowList[0].rel);
+        break;
+      case "End":
+        if (treeRowList.length) treeFocusRow(treeRowList[treeRowList.length - 1].rel);
+        break;
+      case "ArrowRight":
+        if (!here) break;
+        if (here.dir && !here.expanded) {
+          toggleTreeDir(here.rel);
+          treeFocusRow(here.rel);
+        } else if (here.dir) {
+          const next = treeRowList[at + 1];
+          if (next && next.parent === here.rel) treeFocusRow(next.rel);
+        }
+        break;
+      case "ArrowLeft":
+        if (!here) break;
+        if (here.dir && here.expanded) {
+          toggleTreeDir(here.rel);
+          treeFocusRow(here.rel);
+        } else if (here.parent && here.parent !== here.rel) {
+          treeFocusRow(here.parent);
+        }
+        break;
+      case "Enter":
+      case " ":
+        if (!here) break;
+        if (here.dir) {
+          toggleTreeDir(here.rel);
+          treeFocusRow(here.rel);
+        } else {
+          const node = findTreeNode(here.rel);
+          if (node && node.path) post({ cmd: "open", path: node.path });
+        }
+        break;
+      case "Escape":
+        // Hand the keyboard back to the document, where j/k and Ctrl+F live
+        treeSel = "";
+        renderTree();
+        scroller.focus();
+        break;
+      default:
+        return;
+    }
+    e.preventDefault();
+    e.stopPropagation();
+  });
+
+  function findTreeNode(rel) {
+    for (const dir of treeDirs.values()) {
+      for (const node of dir.nodes) if (node.rel === rel) return node;
+    }
+    return null;
   }
 
   function toggleTreeDir(rel) {
@@ -924,7 +1228,9 @@
     setStick(false);
     const top = el.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop;
     ignoreScrollUntil = performance.now() + 220;
-    scroller.scrollTop = Math.max(0, top - 46);
+    // The pinned bar sits over the text; land the heading under it, not behind it
+    const pinned = pinEl && !pinEl.hidden ? pinEl.offsetHeight : 0;
+    scroller.scrollTop = Math.max(0, top - 46 - pinned);
     syncOutlineActive();
   }
 
@@ -939,7 +1245,10 @@
 
   function syncOutlineActive() {
     const nodes = outlineEl.children;
-    if (!outline.length || nodes.length === 0) return;
+    if (!outline.length || nodes.length === 0) {
+      paintPinbar(null, null);
+      return;
+    }
 
     // Compare each heading block's own position with the top of the content viewport,
     // instead of computing a visible-block index, which the breadcrumb and content-visibility distort.
@@ -958,6 +1267,73 @@
     }
     const act = nodes[best];
     if (act && act.scrollIntoView) act.scrollIntoView({ block: "nearest" });
+
+    // The pinned bar follows the same reading line: the current heading only pins once
+    // it has scrolled under it
+    const current = els[outline[best].block];
+    const passed = current && current.getBoundingClientRect().top <= base;
+    paintPinbar(passed ? best : null, base);
+    measureCrumb();
+  }
+
+  /* ==================== pinned heading ==================== */
+
+  // Where the crumb ends is where the pinned bar starts; measured rather than assumed,
+  // because the crumb grows when the path wraps
+  function measureCrumb() {
+    const crumb = document.getElementById("crumb");
+    if (crumb) scroller.style.setProperty("--crumb-h", crumb.offsetHeight + "px");
+  }
+
+  /** Pin the current heading and its ancestors over the text, like VS Code's sticky scroll. */
+  function paintPinbar(best, base) {
+    if (!pinEl) return;
+    // Only a Markdown document has headings to pin. A log, a source file and a diff are
+    // addressed by line, and their outline entries are one line each -- pinning "the
+    // line above" there would be noise, not orientation.
+    const pinnable =
+      !document.body.classList.contains("edit-mode") &&
+      !document.body.classList.contains("plain-mode") &&
+      !document.body.classList.contains("code-mode") &&
+      !document.body.classList.contains("diff-mode");
+    if (best === null || best === undefined || !pinnable) {
+      if (!pinEl.hidden) {
+        pinEl.hidden = true;
+        pinEl.replaceChildren();
+      }
+      return;
+    }
+
+    // Walk back from the current heading collecting each level's parent
+    const chain = [];
+    let level = 99;
+    for (let i = best; i >= 0; i--) {
+      const item = outline[i];
+      if (!item) break;
+      if (item.level < level) {
+        chain.unshift(item);
+        level = item.level;
+      }
+      if (level <= 1) break;
+    }
+
+    pinEl.hidden = false;
+    const frag = document.createDocumentFragment();
+    chain.forEach((item, i) => {
+      if (i > 0) {
+        const sep = document.createElement("span");
+        sep.className = "sep";
+        sep.textContent = "›";
+        frag.appendChild(sep);
+      }
+      const seg = document.createElement("button");
+      seg.className = "seg";
+      seg.textContent = item.text;
+      seg.title = TF("outline.lineTip", { n: item.line });
+      seg.addEventListener("click", () => gotoBlock(item.block));
+      frag.appendChild(seg);
+    });
+    pinEl.replaceChildren(frag);
   }
 
   /* ==================== mermaid ==================== */
@@ -1037,6 +1413,40 @@
     post({ cmd: "need-mermaid" });
   }
 
+  /* ==================== zoom ==================== */
+
+  // Rust owns the scale (it is the process that can set it) and remembers it; this side
+  // owns the keys and the feedback. 10% per press, 80..200 like a font-size picker.
+  const ZOOM_MIN = 80;
+  const ZOOM_MAX = 200;
+  const ZOOM_STEP = 10;
+  let zoomLevel = 100;
+
+  function setZoom(level) {
+    const next = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, Math.round(level / ZOOM_STEP) * ZOOM_STEP));
+    if (next === zoomLevel) return;
+    zoomLevel = next;
+    post({ cmd: "zoom", level: next });
+    toast(TF("toast.zoom", { n: next }));
+  }
+  /* ==================== word wrap ==================== */
+
+  // Code in a report keeps the columns its author typed unless this is on: a wrapped
+  // line is easier to read, a fixed one is easier to trust.
+  let wrapOn = false;
+
+  function applyWrap(on) {
+    wrapOn = !!on;
+    document.body.classList.toggle("wrap-on", wrapOn);
+    if (btnWrap) btnWrap.classList.toggle("on", wrapOn);
+    btnWrap.title = T(wrapOn ? "wrap.on" : "wrap.off") + " (Alt+Z)";
+  }
+
+  function toggleWrap() {
+    applyWrap(!wrapOn);
+    post({ cmd: "wrap", on: wrapOn });
+    toast(T(wrapOn ? "toast.wrapOn" : "toast.wrapOff"));
+  }
   /* ==================== draft pad ==================== */
 
   // The one place mdv writes. It exists for "draft a long message and send it", not
@@ -1145,6 +1555,20 @@
 
   btnEdit.addEventListener("click", toggleEdit);
 
+  // One listener for every reference in the document: blocks come and go with each
+  // patch, and rewiring them one by one would not survive it.
+  docEl.addEventListener("click", (e) => {
+    const link = e.target && e.target.closest ? e.target.closest("a.ref") : null;
+    if (!link) return;
+    e.preventDefault();
+    post({
+      cmd: "open-ref",
+      path: link.dataset.path,
+      line: Number(link.dataset.line) || 0,
+      end: Number(link.dataset.end) || 0,
+    });
+  });
+
   /* ---------- new file ---------- */
 
   function openNewName() {
@@ -1159,6 +1583,7 @@
   }
 
   btnNew.addEventListener("click", openNewName);
+  btnWrap.addEventListener("click", toggleWrap);
 
   newNameEl.addEventListener("keydown", (e) => {
     if (e.isComposing) return;
@@ -1192,6 +1617,7 @@
     relpathEl.textContent = msg.relPath || docPath;
     relpathEl.title = docPath;
     document.title = (msg.title || "mdv") + " — mdv";
+    lineStarts = Array.isArray(msg.lineStarts) ? msg.lineStarts : [];
     treeSelect(msg.relPath); // keep the tree's highlight and unread dot in step
 
     // Only a Markdown document has a draft pad: a log, a source file or a diff is
@@ -1239,6 +1665,8 @@
     updateProgress();
     // Layout settles a frame or two after restoring (content-visibility), so sync the outline again
     requestAnimationFrame(() => requestAnimationFrame(syncOutlineActive));
+    // The marks are measured from real row positions, so they want the settled layout too
+    requestAnimationFrame(() => rebuildMarks());
   }
 
   function patch(msg) {
@@ -1296,6 +1724,7 @@
     }
     updateProgress();
     scheduleOutlineSync();
+    rebuildMarks();
   }
 
   function empty() {
@@ -1308,6 +1737,15 @@
     dirtyEl.hidden = true;
     btnEdit.hidden = true;
     document.body.classList.remove("edit-mode");
+    if (pinEl) {
+      pinEl.hidden = true;
+      pinEl.replaceChildren();
+    }
+    if (rulerEl) {
+      rulerEl.hidden = true;
+      rulerEl.replaceChildren();
+      marks = [];
+    }
 
     els = [];
     docEl.replaceChildren();
@@ -1339,12 +1777,19 @@
   let quickSel = 0;
   let quickTimer = 0;
   let composing = false; // do not filter while a CJK IME is composing
+  let quickMode = "file"; // "file" (Ctrl+P) or "symbol" (Ctrl+Shift+O)
 
-  function openQuick() {
+  function openQuick(mode) {
+    quickMode = mode === "symbol" ? "symbol" : "file";
     quickEl.hidden = false;
     quickInput.value = "";
+    quickInput.placeholder = T(
+      quickMode === "symbol" ? "quick.symbolPlaceholder" : "quick.placeholder"
+    );
     quickInput.focus();
-    post({ cmd: "quick", query: "" });
+    // Symbols are already in memory; only files need the catalog from Rust
+    if (quickMode === "symbol") renderSymbols("");
+    else post({ cmd: "quick", query: "" });
   }
 
   function closeQuick() {
@@ -1393,6 +1838,34 @@
 
   function renderQuick(items) {
     quickItems = items || [];
+    paintQuick();
+  }
+
+  // Go to symbol: the outline is already the map, this turns it into a picker. Filtering
+  // happens here rather than in Rust because the list is a few dozen headings that are
+  // already on this side.
+  function renderSymbols(query) {
+    const q = query.trim().toLowerCase();
+    const hits = [];
+    for (const item of outline) {
+      const text = item.text || "";
+      const at = q ? text.toLowerCase().indexOf(q) : 0;
+      if (q && at < 0) continue;
+      hits.push({ item, at });
+    }
+    // A heading that starts with what you typed wins, then the shorter one
+    hits.sort((a, b) => a.at - b.at || a.item.text.length - b.item.text.length);
+    quickItems = hits.map((h) => ({
+      symbol: true,
+      name: h.item.text,
+      level: h.item.level,
+      line: h.item.line,
+      block: h.item.block,
+    }));
+    paintQuick();
+  }
+
+  function paintQuick() {
     quickSel = 0;
     const frag = document.createDocumentFragment();
 
@@ -1406,26 +1879,42 @@
     quickItems.forEach((it, i) => {
       const li = document.createElement("li");
       if (i === 0) li.classList.add("sel");
-      li.dataset.path = it.path;
+      // One attribute per mode, so the arrow keys can find either kind of row
+      if (it.symbol) li.dataset.block = it.block;
+      else li.dataset.path = it.path;
 
       const n = markedText(it.name, it.namePos);
       n.className = "n";
-      const d = markedText(it.dir, it.dirPos);
+      if (it.symbol) n.style.paddingLeft = Math.max(0, (it.level || 1) - 1) * 12 + "px";
+      const d = markedText(it.symbol ? "L" + it.line : it.dir, it.dirPos);
       d.className = "d";
       li.append(n, d);
 
-      li.addEventListener("click", () => {
-        post({ cmd: "open", path: it.path });
-        closeQuick();
-      });
+      li.addEventListener("click", () => runQuick(i));
       frag.appendChild(li);
     });
 
     quickList.replaceChildren(frag);
   }
 
+  /** Open the highlighted row, whatever kind of palette it came from. */
+  function runQuick(at) {
+    const it = quickItems[at === undefined ? quickSel : at];
+    if (!it) {
+      closeQuick();
+      return;
+    }
+    if (it.symbol) {
+      closeQuick();
+      if (typeof it.block === "number") gotoBlock(it.block);
+      return;
+    }
+    post({ cmd: "open", path: it.path });
+    closeQuick();
+  }
+
   function moveQuick(delta) {
-    const items = quickList.querySelectorAll("li[data-path]");
+    const items = quickList.querySelectorAll("li[data-path], li[data-block]");
     if (!items.length) return;
     items[quickSel] && items[quickSel].classList.remove("sel");
     quickSel = (quickSel + delta + items.length) % items.length;
@@ -1433,19 +1922,23 @@
     items[quickSel].scrollIntoView({ block: "nearest" });
   }
 
+  /** Whatever the current palette mode wants to list for this query. */
+  function refreshQuick() {
+    if (quickMode === "symbol") renderSymbols(quickInput.value);
+    else post({ cmd: "quick", query: quickInput.value });
+  }
+
   quickInput.addEventListener("compositionstart", () => { composing = true; });
   quickInput.addEventListener("compositionend", () => {
     composing = false;
     clearTimeout(quickTimer);
-    quickTimer = setTimeout(() => post({ cmd: "quick", query: quickInput.value }), 60);
+    quickTimer = setTimeout(refreshQuick, 60);
   });
 
   quickInput.addEventListener("input", () => {
     if (composing) return; // wait for the IME to commit, or every pinyin keystroke would flash
     clearTimeout(quickTimer);
-    quickTimer = setTimeout(() => {
-      post({ cmd: "quick", query: quickInput.value });
-    }, 60);
+    quickTimer = setTimeout(refreshQuick, 60);
   });
 
   quickInput.addEventListener("keydown", (e) => {
@@ -1454,18 +1947,15 @@
 
     if (e.key === "ArrowDown") { moveQuick(1); e.preventDefault(); }
     else if (e.key === "ArrowUp") { moveQuick(-1); e.preventDefault(); }
-    else if (e.key === "Enter") {
-      const it = quickItems[quickSel];
-      if (it) { post({ cmd: "open", path: it.path }); closeQuick(); }
-      e.preventDefault();
-    } else if (e.key === "Escape") { closeQuick(); e.preventDefault(); }
+    else if (e.key === "Enter") { runQuick(); e.preventDefault(); }
+    else if (e.key === "Escape") { closeQuick(); e.preventDefault(); }
   });
 
   quickEl.addEventListener("mousedown", (e) => {
     if (e.target === quickEl) closeQuick();
   });
 
-  btnQuick.addEventListener("click", openQuick);
+  btnQuick.addEventListener("click", () => openQuick("file"));
   btnSide.addEventListener("click", toggleSide);
 
   function toggleSide() {
@@ -1489,6 +1979,21 @@
     treeStale,
     quick: renderQuick,
     empty,
+
+    /// The scale Rust applied at startup, so the keys step from the right place
+    zoom(level) {
+      zoomLevel = Number(level) || 100;
+    },
+    /// Rust hands back the saved wrap preference at startup
+    wrap(on) {
+      applyWrap(!!on);
+    },
+
+    /// A path:line reference was clicked and Rust opened the file: land on the line
+    gotoLine(line, end) {
+      try { gotoLine(line, end); }
+      catch (err) { console.error(err); }
+    },
 
     /// Rust hands over the raw Markdown when the draft pad is asked for
     editText(text) {
@@ -1582,7 +2087,10 @@
   function refreshFindCount() {
     if (!findCountEl) return;
     if (!findRanges.length) {
-      findCountEl.textContent = findInputEl.value ? (window.MDV_T ? T("find.none") : "") : "";
+      const bad = findInputEl.value && !findPattern();
+    findCountEl.textContent = findInputEl.value
+      ? (bad ? T("find.invalid") : (window.MDV_T ? T("find.none") : ""))
+      : "";
       findCountEl.classList.toggle("miss", !!findInputEl.value);
       return;
     }
@@ -1614,27 +2122,49 @@
     }
   }
 
+  // Find options, as in VS Code: case, whole word and regex, off by default so a plain
+  // search matches what the eye does.
+  const findOpts = { caseSensitive: false, word: false, regex: false };
+
+  /** The pattern for the current query and options, or null when it does not compile. */
+  function findPattern() {
+    const raw = findInputEl.value || "";
+    if (!raw) return null;
+    const flags = findOpts.caseSensitive ? "g" : "gi";
+    try {
+      if (findOpts.regex) return new RegExp(raw, flags);
+      const escaped = raw.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      if (!findOpts.word) return new RegExp(escaped, flags);
+      // A word boundary only exists next to word characters; wrapping a needle that
+      // starts with punctuation would match nothing at all
+      const pre = /^\w/.test(raw) ? "\\b" : "";
+      const post = /\w$/.test(raw) ? "\\b" : "";
+      return new RegExp(pre + escaped + post, flags);
+    } catch (e) {
+      return null; // an unfinished regex is not an error worth shouting about
+    }
+  }
+
   function runFind(keepIndex) {
-    const needle = (findInputEl.value || "").toLowerCase();
+    const re = findPattern();
     const previous = findIndex;
     clearFind();
-    if (!needle) { refreshFindCount(); return; }
+    if (!re) { refreshFindCount(); return; }
 
     search: for (const blk of els) {
       const walker = document.createTreeWalker(blk, NodeFilter.SHOW_TEXT);
       let node;
       while ((node = walker.nextNode())) {
-        const hay = node.nodeValue.toLowerCase();
-        let from = 0;
-        for (;;) {
-          const at = hay.indexOf(needle, from);
-          if (at < 0) break;
+        const hay = node.nodeValue;
+        re.lastIndex = 0;
+        let m;
+        while ((m = re.exec(hay))) {
+          if (!m[0].length) { re.lastIndex += 1; continue; } // zero-width: never loop
           const range = document.createRange();
-          range.setStart(node, at);
-          range.setEnd(node, at + needle.length);
+          range.setStart(node, m.index);
+          range.setEnd(node, m.index + m[0].length);
           findRanges.push(range);
           if (findRanges.length >= FIND_LIMIT) break search;
-          from = at + needle.length;
         }
       }
     }
@@ -1688,11 +2218,49 @@
   }
 
   if (findBarEl) {
+    const findCaseEl = document.getElementById("find-case");
+    const findWordEl = document.getElementById("find-word");
+    const findRegexEl = document.getElementById("find-regex");
+
+    /** Labels and the on/off state of the three option toggles. */
+    function paintFindOptions() {
+      const pairs = [
+        [findCaseEl, "find.case", findOpts.caseSensitive],
+        [findWordEl, "find.word", findOpts.word],
+        [findRegexEl, "find.regex", findOpts.regex],
+      ];
+      for (const [el, key, on] of pairs) {
+        if (!el) continue;
+        el.title = T(key) + " (" + T("find.optionKey") + ")";
+        el.classList.toggle("on", !!on);
+        el.setAttribute("aria-pressed", on ? "true" : "false");
+      }
+    }
+
+    function toggleFindOption(which) {
+      findOpts[which] = !findOpts[which];
+      paintFindOptions();
+      if (findInputEl.value) runFind(true);
+      else refreshFindCount();
+    }
+
+    if (findCaseEl) findCaseEl.addEventListener("click", () => toggleFindOption("caseSensitive"));
+    if (findWordEl) findWordEl.addEventListener("click", () => toggleFindOption("word"));
+    if (findRegexEl) findRegexEl.addEventListener("click", () => toggleFindOption("regex"));
+    paintFindOptions();
+
     findInputEl.addEventListener("input", () => {
       clearTimeout(findTimer);
       findTimer = setTimeout(() => runFind(false), 120);
     });
     findInputEl.addEventListener("keydown", (e) => {
+      // Alt+C / Alt+W / Alt+R are VS Code's own toggles for these three
+      if (e.altKey && !e.ctrlKey && !e.metaKey) {
+        const k = (e.key || "").toLowerCase();
+        if (k === "c") { toggleFindOption("caseSensitive"); e.preventDefault(); return; }
+        if (k === "w") { toggleFindOption("word"); e.preventDefault(); return; }
+        if (k === "r") { toggleFindOption("regex"); e.preventDefault(); return; }
+      }
       if (e.key === "Enter") {
         e.preventDefault();
         stepFind(e.shiftKey ? -1 : 1);
@@ -1701,7 +2269,7 @@
         // wanting because the find box had focus.
         e.preventDefault();
         closeFind();
-        openQuick();
+        openQuick("file");
       } else if (e.key === "Escape") {
         e.preventDefault();
         closeFind();
@@ -1729,6 +2297,9 @@
   document.addEventListener("keydown", (e) => {
     const tag = (e.target && e.target.tagName) || "";
     if (tag === "INPUT" || tag === "TEXTAREA") return;
+    // The tree owns the keyboard while it has focus: its own handler took the arrows,
+    // and j/k must not scroll the document out from under the cursor.
+    if (document.activeElement === treeEl) return;
 
     const k = e.key;
 
@@ -1746,13 +2317,24 @@
     }
     const ctrl = e.ctrlKey || e.metaKey;
 
-    if (ctrl && (k === "p" || k === "P")) { openQuick(); e.preventDefault(); return; }
+    if (ctrl && !e.shiftKey && (k === "p" || k === "P")) { openQuick("file"); e.preventDefault(); return; }
+    // VS Code: Ctrl+Shift+O jumps to a heading by name
+    if (ctrl && e.shiftKey && (k === "o" || k === "O")) { openQuick("symbol"); e.preventDefault(); return; }
     // New file, and the draft pad's toggle. Ctrl+S belongs to the pad, but it must be
     // swallowed everywhere: the WebView's own "save page" dialog is not this app.
-    if (ctrl && (k === "n" || k === "N")) { openNewName(); e.preventDefault(); return; }
-    if (ctrl && (k === "e" || k === "E")) { toggleEdit(); e.preventDefault(); return; }
+    if (ctrl && !e.shiftKey && (k === "n" || k === "N")) { openNewName(); e.preventDefault(); return; }
+    if (ctrl && !e.shiftKey && (k === "e" || k === "E")) { toggleEdit(); e.preventDefault(); return; }
     if (ctrl && (k === "s" || k === "S")) { saveEdit(); e.preventDefault(); return; }
+    // Shift variants have their own branches below (Ctrl+Shift+E is the file tree)
+    // Zoom: the whole page, so a report and its tree stay in proportion
+    if (ctrl && (k === "=" || k === "+" || k === "Add")) { setZoom(zoomLevel + ZOOM_STEP); e.preventDefault(); return; }
+    if (ctrl && (k === "-" || k === "_" || k === "Subtract")) { setZoom(zoomLevel - ZOOM_STEP); e.preventDefault(); return; }
+    if (ctrl && k === "0") { setZoom(100); e.preventDefault(); return; }
+    // Alt+Z, straight from VS Code: long code lines wrap or do not
+    if (e.altKey && !ctrl && (k === "z" || k === "Z")) { toggleWrap(); e.preventDefault(); return; }
     if (ctrl && (k === "b" || k === "B")) { toggleSide(); e.preventDefault(); return; }
+    // VS Code: Ctrl+Shift+E puts the keyboard in the file list
+    if (ctrl && e.shiftKey && (k === "e" || k === "E")) { treeFocus(); e.preventDefault(); return; }
     if (ctrl && (k === "w" || k === "W")) { post({ cmd: "close", id: activeTab }); e.preventDefault(); return; }
     // Shift makes `key` an uppercase "T", so both cases are matched
     if (ctrl && e.shiftKey && (k === "t" || k === "T")) { post({ cmd: "reopen" }); e.preventDefault(); return; }
@@ -1770,6 +2352,9 @@
       return;
     }
     if (ctrl || e.altKey) return;
+
+    // F8 walks the marked lines of a log, as it walks problems in VS Code
+    if (k === "F8") { stepMark(e.shiftKey ? -1 : 1); e.preventDefault(); return; }
 
     const page = scroller.clientHeight * 0.85;
     if (k === "j" || k === "k" || k === "d" || k === "u" || k === " " || k === "g") markInput();
