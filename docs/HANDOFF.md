@@ -25,11 +25,13 @@ VS Code 一致）、`Ctrl+P` 接受任意完整路径、裸跑 `mdv` 回到上�
 仓库      git@github.com:wuxuef2/mdv-viewer.git   (public, MIT)
 HEAD      main = v0.4.0 的内容（v0.3.0 之后 10 个提交：导航 + 阅读舒适度 + 会话恢复三块新功能，
           加上之前的标签右键、完整路径、回到上次目标、文件树、草稿模式、文件关联），`git log -3` 看具体
-标签      v0.1.0 -> 79a534d   v0.2.0 -> 056c663   v0.3.0 -> 7570301   v0.4.0 -> 见 `git tag`
+标签      v0.1.0 -> 79a534d   v0.2.0 -> 056c663   v0.3.0 -> 7570301   v0.4.0 -> 355cfa7（都已推送）
 提交数    以 `git rev-list --count HEAD` 为准（v0.3.0 发布时是 68；别在文档里写死，写完就过时）
-release   v0.3.0 已发布 https://github.com/wuxuef2/mdv-viewer/releases/tag/v0.3.0
-          资产 mdv-v0.3.0-win64.zip (2,753,038 B, sha256 F0192214C03CDA07…)
+release   v0.4.0 已发布 https://github.com/wuxuef2/mdv-viewer/releases/tag/v0.4.0
+          资产 mdv-v0.4.0-win64.zip (2,799,749 B, sha256 842477374CF26404…)
           + 同名 .sha256；回下载的 zip 与 dist/ 逐字节相同，release 页匿名可访问
+          发法：scripts/release-payload.py v0.4.0 + 两次 curl（POST /releases、上传资产），
+          脚本 publish.ps1 的发布步骤仍然会卡住，别再用它
 工作区    干净
 ```
 

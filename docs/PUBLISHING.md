@@ -4,19 +4,19 @@
 
 ## Where things stand
 
-**v0.3.0 is published.**
+**v0.4.0 is published.**
 
 | Item | Status |
 |---|---|
 | Repository | ✅ <https://github.com/wuxuef2/mdv-viewer> (public) |
 | Code | ✅ pushed — `main` tracks `origin/main` |
-| Tags | ✅ `v0.1.0`, `v0.2.0`, `v0.3.0` pushed |
-| Release artifacts | ✅ local + uploaded: `mdv-v0.3.0-win64.zip` (2,753,038 B) + `.sha256` |
-| Release notes | ✅ `docs/RELEASE-v0.3.0.md` (the release body) |
-| **GitHub Release (v0.3.0)** | ✅ published 2026-11-30 — <https://github.com/wuxuef2/mdv-viewer/releases/tag/v0.3.0> |
+| Tags | ✅ `v0.1.0`, `v0.2.0`, `v0.3.0`, `v0.4.0` pushed |
+| Release artifacts | ✅ local + uploaded: `mdv-v0.4.0-win64.zip` (2,799,749 B) + `.sha256` |
+| Release notes | ✅ `docs/RELEASE-v0.4.0.md` (the release body, 8,076 chars) |
+| **GitHub Release (v0.4.0)** | ✅ published — <https://github.com/wuxuef2/mdv-viewer/releases/tag/v0.4.0> |
 
 The zip downloaded back from GitHub is byte-identical to the one in `dist\`
-(sha256 `F0192214C03CDA07949848A0FFD8915019B944806F79C9349A2CA24EAE36C4E9`), so the
+(sha256 `842477374CF26404995F5AF8E2DCF8A2348C9ED43BAC396CCC33C365AB953744`), so the
 upload did not re-encode anything.
 
 v0.2.0 and v0.1.0 are still on the releases page. v0.1.0's binary predates the diff
@@ -28,7 +28,7 @@ nobody downloads the old one by mistake.
 
 ## How the last releases were published (and why not with the script)
 
-`scripts/publish.ps1` builds, packages and pushes correctly, then **stalls at the release step** — ten minutes with no output and no request reaching GitHub. The release is created by hand instead, and that path is scripted now:
+`scripts/publish.ps1` builds, packages and pushes correctly, then **stalls at the release step** — ten minutes with no output and no request reaching GitHub. The release is created with two API calls instead, and that path is scripted now. It is what published v0.4.0 as well (token, `release-payload.py`, `POST /releases`, two asset uploads). A token typed into a session is worth revoking afterwards; the release itself is unaffected.
 
 ```powershell
 python scripts\release-payload.py v0.3.0          # -> %TEMP%\mdv-release-v0.3.0.json

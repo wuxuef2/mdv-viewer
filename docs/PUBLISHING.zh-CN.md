@@ -4,19 +4,19 @@
 
 ## 现在到哪一步了
 
-**v0.3.0 已发布。**
+**v0.4.0 已发布。**
 
 | 项 | 状态 |
 |---|---|
 | 仓库 | ✅ <https://github.com/wuxuef2/mdv-viewer>（公开） |
 | 代码 | ✅ 已推送，`main` 跟踪 `origin/main` |
-| Tag | ✅ `v0.1.0`、`v0.2.0`、`v0.3.0` 已推送 |
-| 发布工件 | ✅ 本地 + 已上传：`mdv-v0.3.0-win64.zip`（2,753,038 B）+ `.sha256` |
-| 发布说明 | ✅ `docs/RELEASE-v0.3.0.md`（就是 Release 正文） |
-| **GitHub Release（v0.3.0）** | ✅ 2026-11-30 已发布 —— <https://github.com/wuxuef2/mdv-viewer/releases/tag/v0.3.0> |
+| Tag | ✅ `v0.1.0`、`v0.2.0`、`v0.3.0`、`v0.4.0` 已推送 |
+| 发布工件 | ✅ 本地 + 已上传：`mdv-v0.4.0-win64.zip`（2,799,749 B）+ `.sha256` |
+| 发布说明 | ✅ `docs/RELEASE-v0.4.0.md`（就是 Release 正文，8,076 字符） |
+| **GitHub Release（v0.4.0）** | ✅ 已发布 —— <https://github.com/wuxuef2/mdv-viewer/releases/tag/v0.4.0> |
 
 从 GitHub 回下载的 zip 与 `dist\` 里的逐字节相同
-（sha256 `F0192214C03CDA07949848A0FFD8915019B944806F79C9349A2CA24EAE36C4E9`），上传没有二次编码。
+（sha256 `842477374CF26404995F5AF8E2DCF8A2348C9ED43BAC396CCC33C365AB953744`），上传没有二次编码。
 
 发布页上还有 v0.2.0 和 v0.1.0。v0.1.0 的二进制**没有** diff 视图、语法高亮、主题切换、
 日志视图、查找、链接处理、复制按钮和源码阅读；建议把它标成 Pre-release 或删掉，免得有人下错。
@@ -25,7 +25,7 @@
 
 ## 最近几版是怎么发的（以及为什么没用脚本）
 
-`scripts/publish.ps1` 的构建、打包、推送都正常，**卡在发布那一步**：十分钟没有任何输出，也没有请求到达 GitHub。最后是手工发的，并且把那条路做成了脚本：
+`scripts/publish.ps1` 的构建、打包、推送都正常，**卡在发布那一步**：十分钟没有任何输出，也没有请求到达 GitHub。改用两次 API 调用来发，并且把那条路做成了脚本；v0.4.0 也是这么发的（token + `release-payload.py` + `POST /releases` + 两次上传）。粘到会话里的 token 记得吊销，已经发出去的 release 不受影响：
 
 ```powershell
 python scripts\release-payload.py v0.3.0          # -> %TEMP%\mdv-release-v0.3.0.json
