@@ -330,6 +330,9 @@ v0.3.0 的另一半（diff 变成标签）在当时那个提交里验证过：`m
     **DSH 沙箱里验证不了写注册表**：工具进程是 Medium IL，但它启动的进程是 **Low IL**（`whoami /groups` 里是
     `Mandatory Label\Low`），Low IL 下跑 `reg add` 一律「拒绝访问」——所以本轮是用 pwsh（Medium）把计划里的命令原样
     重放、再用 `cmd /c start` 走 ShellExecute 验证的端到端；`--register` 自己的成功路径只能由用户在正常桌面里跑。
+    本轮已按同一份计划在用户机器上真正写了一遍：exe 放在 `%LOCALAPPDATA%\Programs\mdv\mdv.exe`（与 Release 里的 6234514E… 同哈希），
+    10 个注册表操作全成功，`SHChangeNotify(SHCNE_ASSOCCHANGED)` 通知 shell，`cmd /c start sample.md` 直接拉起窗口；
+    Explorer 随即自己补了 `FileExts\.md\UserChoiceLatest = mdv.Markdown`，也就是 Windows 认了这个默认程序。
 23. **导航三件套**：`Ctrl+Shift+O` 的过滤在前端（大纲本来就在内存里，几条到几十条，不值得一次 IPC）；
     粘性标题只在 **Markdown** 里显示——日志/源码/diff 的大纲是「一行一个」，钉住的会是噪音；
     它的位置用 `#pinbar`（`position: sticky` + 负 margin）浮在正文上，不占布局，所以跳动时会重新算 `pinned` 偏移。
