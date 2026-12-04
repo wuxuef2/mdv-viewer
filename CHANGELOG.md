@@ -4,10 +4,10 @@
 
 ## Unreleased
 
-### Copy a file's path
+### Hand a file to someone else
 
-- Right-clicking a **tab** offers **Copy Path**, the entry VS Code puts there: the file's absolute path goes to the clipboard in the forward-slash form an `@path:line` reference uses, so it pastes into a chat, an explorer address bar or a terminal unchanged. It acts on the tab that was right-clicked rather than on the active one, so a background file can be shared without switching to it; a repository view copies the repository itself.
-- The menu takes the keys a desktop menu takes: arrows move, Enter runs, Escape leaves, and any other key dismisses it and is left to the page.
+- Right-clicking a **tab** offers the two entries VS Code puts there: **Copy Path** and **Reveal in File Explorer**. The path goes out in the forward-slash form an `@path:line` reference uses, so it pastes into a chat, an explorer address bar or a terminal unchanged; revealing selects the file in its folder, which is where it gets attached to a chat. Both act on the tab that was right-clicked rather than on the active one, so a background file can be shared without switching to it; a repository view copies and reveals the repository itself.
+- The menu takes the same keys as a desktop menu: arrows move, Enter runs, Escape leaves, and any other key dismisses it and is left to the page.
 
 ## v0.3.0 — read the code, not just the report
 

@@ -678,11 +678,12 @@
   /* ==================== tab context menu ==================== */
 
   // Right-clicking a tab offers what a reader needs to hand the file to someone else:
-  // its path on the clipboard, which is what a chat message needs. It acts on the tab
+  // its path on the clipboard, or its folder in the file manager. Both act on the tab
   // that was right-clicked rather than on the active one, because copying the path of
   // a file you are not reading is the normal reason to open this menu.
   const TAB_MENU = [
-    { key: "tab.menu.copyPath", cmd: "copy-path" }
+    { key: "tab.menu.copyPath", cmd: "copy-path" },
+    { key: "tab.menu.reveal", cmd: "reveal" }
   ];
 
   let tabMenu = null; // { el, rows: [div], cmds: [command], tabId, sel }

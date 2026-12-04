@@ -877,6 +877,25 @@ fn main() -> Result<()> {
                         push(&webview, &format!("window.mdv.toast({})", js_string(msg)));
                     }
 
+                    // Sharing usually ends with attaching the file to a chat, and
+                    // finding it by hand in a deep tree is the slow half of that. The
+                    // file manager opening is its own feedback, so only a failed spawn
+                    // has anything to say.
+                    Some("reveal") => {
+                        let id = value.get("id").and_then(|v| v.as_u64());
+                        let Some(tab) = tab_for(&app, id) else { return };
+                        let path = tab.path().to_path_buf();
+                        if !reveal_in_folder(&path) {
+                            push(
+                                &webview,
+                                &format!(
+                                    "window.mdv.toast({})",
+                                    js_string(i18n::t("toast.revealFailed"))
+                                ),
+                            );
+                        }
+                    }
+
                     Some("quote") => {
                         // Rust resolves the line numbers from its current document state,
                         // and the frontend only reports which block. Line numbers can never go stale.
@@ -1091,6 +1110,58 @@ fn tab_for(app: &App, id: Option<u64>) -> Option<&Tab> {
     }
 }
 
+/// Show a document in the desktop's file manager, selected where the platform can
+/// select a file.
+///
+/// Sharing a report usually ends with attaching it to a chat, and finding it by hand
+/// in a deep tree is the slow half of that.
+fn reveal_in_folder(path: &Path) -> bool {
+    // Explorer resolves a relative path against its own working directory, not ours
+    let path = absolute_path(path);
+    let mut cmd;
+
+    #[cfg(target_os = "windows")]
+    {
+        cmd = std::process::Command::new("explorer");
+        cmd.arg(explorer_arg(&path));
+    }
+    #[cfg(target_os = "macos")]
+    {
+        cmd = std::process::Command::new("open");
+        cmd.arg("-R").arg(&path);
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        // No Linux file manager agrees on a "select this file" argument, so the
+        // containing folder is the most this can promise.
+        cmd = std::process::Command::new("xdg-open");
+        cmd.arg(path.parent().unwrap_or(&path));
+    }
+
+    // A file manager that inherited our stdio would hold the parent's pipe open and
+    // hang whatever shell launched mdv, so all three streams are cut.
+    cmd.stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .is_ok()
+}
+
+/// The argument explorer needs to open `path`'s folder with that file selected.
+///
+/// `/select,` and the path have to be a single argument, otherwise explorer ignores
+/// the switch and merely opens a default window. A directory gets no `/select,`: a
+/// repository view means "show me this repository", not "select it in its parent".
+#[cfg(target_os = "windows")]
+fn explorer_arg(path: &Path) -> std::ffi::OsString {
+    if path.is_dir() {
+        return path.as_os_str().to_os_string();
+    }
+    let mut arg = std::ffi::OsString::from("/select,");
+    arg.push(path.as_os_str());
+    arg
+}
+
 fn rel_to(root: &Path, p: &Path) -> String {
     p.strip_prefix(root)
         .map(display_path)
@@ -1218,7 +1289,22 @@ mod tests {
         assert!(Path::new(&text).is_absolute(), "{text} must be absolute");
     }
 
-#[test]
+    /// `/select,` and the path must be one argument, or explorer opens a default
+    /// window and the file that was asked for stays buried.
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn explorer_selects_the_file_and_only_opens_a_folder() {
+        assert_eq!(
+            explorer_arg(Path::new(r"C:\r\a b\demo.md")),
+            std::ffi::OsString::from(r"/select,C:\r\a b\demo.md")
+        );
+
+        // A repository view is a directory: it is opened, not selected in its parent
+        let dir = std::env::current_dir().unwrap();
+        assert_eq!(explorer_arg(&dir), dir.as_os_str().to_os_string());
+    }
+
+    #[test]
     fn a_command_can_name_the_tab_it_means() {
         let dir = std::env::current_dir()
             .unwrap()
