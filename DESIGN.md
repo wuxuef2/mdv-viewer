@@ -77,7 +77,7 @@ Full-text search across reports; paragraph annotations; custom CSS and keybindin
 
 ### Non-goals (explicitly not built)
 
-No Markdown editing, no note vault, no cloud sync, no plugin system, no more than ten tabs, no mobile.
+No rich editing -- the draft pad writes plain Markdown and nothing else (no formatting, no preview-on-the-side); no note vault, no cloud sync, no plugin system, no more than ten tabs, no mobile.
 
 ---
 

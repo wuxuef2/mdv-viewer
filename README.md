@@ -118,6 +118,16 @@ Source files are in the file tree, in quick open (`Ctrl+P`) and can be dropped o
 
 There is no symbol outline or folding yet -- `Ctrl+F` is how you find a name in a long file. Colour comes from the vendored highlight.js and its 36 grammars (listed in `web/vendor/README.md`); a language it does not carry (PowerShell, Dart) still opens, numbered and flat.
 
+### Drafting
+
+Sometimes the thing you have to write is not a report: a long message to a colleague, a checklist, the paragraph you will paste into a chat. `Ctrl+N` -- or the **+** beside the sidebar's 文件 head -- creates `name.md` in the folder the tree is showing and puts you in the **draft pad**: the raw Markdown in a textarea, the tree still beside it.
+
+- `Ctrl+S` saves, and a second after your last keystroke it autosaves, so closing the window cannot lose a paragraph.
+- `Ctrl+E` goes back to reading -- the same file, rendered -- and `Ctrl+E` again returns to the pad. Any Markdown tab can be opened this way; a log, a source file or a repository view refuses, because those are read here, not rewritten.
+- A draft is a **real file**: the tree lists it, a bare `mdv` reopens it, and sending it to someone is attaching it. A name that already exists is opened rather than truncated, and a name without `.md` gets one.
+- While the pad is open the textarea is the truth: if something else rewrites that file meanwhile, leaving the pad writes yours over it. Going back to reading follows the file on disk again.
+
+What it is not: a rich editor. No formatting toolbar, no WYSIWYG, no live preview while typing -- the pad is plain text and the renderer takes over when you leave it. That is the point: the window stays a reader that can also hold a notepad.
 ### Theme
 
 ![Dark theme](docs/screenshot-dark.png)
@@ -176,6 +186,9 @@ Limits, stated plainly: unified only (side-by-side is the next release), read-on
 | `Ctrl+Shift+T` | Reopen the last closed tab (up to 20 back) |
 | `Ctrl+Tab` / `Ctrl+Shift+Tab` | Cycle tabs |
 | `Alt+←` / `Alt+→` | Back / forward through reading positions: earlier tabs, and the passages you jumped to from the outline or a footnote |
+| `Ctrl+N` | New Markdown draft in the folder the sidebar is showing |
+| `Ctrl+E` | Draft pad: raw Markdown to write in, and back to reading |
+| `Ctrl+S` | Save the draft (it also autosaves a second after you stop typing) |
 | `Ctrl+R` | Force reload |
 
 ## Layout
@@ -232,6 +245,6 @@ $env:MDV_PORT_FILE = "C:\tmp\mdv-port.txt"   # override the single-instance port
 ## Verifying
 
 ```powershell
-cargo test                                                  # 137 unit tests (100 core + 37 app)
+cargo test                                                  # 138 unit tests (100 core + 38 app)
 powershell -ExecutionPolicy Bypass -File scripts\live-test.ps1   # real streaming acceptance run
 ```

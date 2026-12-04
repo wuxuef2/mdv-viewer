@@ -32,6 +32,11 @@
   const btnQuick = document.getElementById("btn-quick");
   const btnSide = document.getElementById("btn-side");
   const dropzoneEl = document.getElementById("dropzone");
+  const editorEl = document.getElementById("editor");
+  const btnEdit = document.getElementById("btn-edit");
+  const btnNew = document.getElementById("btn-new");
+  const newNameEl = document.getElementById("new-name");
+  const dirtyEl = document.getElementById("dirty");
 
   const FOLLOW_THRESHOLD = 120; // px: closer than this to the bottom counts as "following"
 
@@ -1032,9 +1037,150 @@
     post({ cmd: "need-mermaid" });
   }
 
+  /* ==================== draft pad ==================== */
+
+  // The one place mdv writes. It exists for "draft a long message and send it", not
+  // for editing code or logs, so it is deliberately the least editor that can do that
+  // job: raw Markdown in a textarea, autosave, and the rendered view back when done.
+  let editingTab = 0;   // tab id in the draft pad, 0 = none
+  let editDirty = false;
+  let editTimer = 0;
+  const EDIT_AUTOSAVE = 1200; // ms after the last keystroke
+
+  function setDirty(on) {
+    editDirty = on;
+    dirtyEl.hidden = !on;
+  }
+
+  function paintEditLabels() {
+    const editing = !!editingTab;
+    const label = btnEdit.querySelector("span");
+    if (label) label.textContent = T(editing ? "edit.done" : "edit.toggle");
+    btnEdit.title = T(editing ? "edit.doneTitle" : "edit.toggleTitle");
+  }
+
+  function startEdit(text) {
+    if (!activeTab) return;
+    editingTab = activeTab;
+    editorEl.value = text;
+    editorEl.hidden = false;
+    document.body.classList.add("edit-mode");
+    setDirty(false);
+    paintEditLabels();
+    // Caret at the end: a fresh draft is empty, a reopened one continues where it stopped
+    editorEl.focus();
+    editorEl.setSelectionRange(text.length, text.length);
+  }
+
+  function saveEdit() {
+    if (!editingTab) return;
+    clearTimeout(editTimer);
+    setDirty(false);
+    post({ cmd: "save", id: editingTab, text: editorEl.value });
+  }
+
+  /**
+   * Leave the draft pad. `resync` re-renders what was just written, which is what the
+   * reader wants when they stay on the tab; switching tabs does not need it, because
+   * the next activation pushes the document anyway.
+   */
+  function finishEdit(resync) {
+    if (!editingTab) return;
+    if (editDirty) saveEdit();
+    editingTab = 0;
+    editorEl.hidden = true;
+    document.body.classList.remove("edit-mode");
+    paintEditLabels();
+    if (resync) post({ cmd: "resync" });
+  }
+
+  function toggleEdit() {
+    if (editingTab) { finishEdit(true); return; }
+    if (!docPath || btnEdit.hidden) return;
+    post({ cmd: "edit" }); // Rust sends the raw Markdown back as `editText`
+  }
+
+  editorEl.addEventListener("input", () => {
+    if (!editingTab) return;
+    setDirty(true);
+    // Losing a paragraph because the window was closed is not a trade worth making for
+    // a save button nobody remembers to press
+    clearTimeout(editTimer);
+    editTimer = setTimeout(saveEdit, EDIT_AUTOSAVE);
+  });
+
+  // The global handler ignores INPUT and TEXTAREA, so the keys the pad needs are
+  // handled here, next to the writing -- including the two that leave it
+  editorEl.addEventListener("keydown", (e) => {
+    if (e.isComposing) return;
+
+    if ((e.ctrlKey || e.metaKey) && (e.key === "s" || e.key === "S")) {
+      e.preventDefault();
+      saveEdit();
+      return;
+    }
+    if ((e.ctrlKey || e.metaKey) && (e.key === "e" || e.key === "E")) {
+      e.preventDefault();
+      toggleEdit();
+      return;
+    }
+    if ((e.ctrlKey || e.metaKey) && (e.key === "n" || e.key === "N")) {
+      e.preventDefault();
+      openNewName();
+      return;
+    }
+    if (e.key === "Tab") {
+      // Tab indents the draft instead of leaving it: markdown lists need it
+      e.preventDefault();
+      const at = editorEl.selectionStart;
+      editorEl.setRangeText("  ", at, editorEl.selectionEnd, "end");
+      setDirty(true);
+      return;
+    }
+    if (e.key === "Escape") {
+      e.preventDefault();
+      finishEdit(true);
+    }
+  });
+
+  btnEdit.addEventListener("click", toggleEdit);
+
+  /* ---------- new file ---------- */
+
+  function openNewName() {
+    newNameEl.hidden = false;
+    newNameEl.value = "";
+    newNameEl.focus();
+  }
+
+  function closeNewName() {
+    newNameEl.hidden = true;
+    newNameEl.value = "";
+  }
+
+  btnNew.addEventListener("click", openNewName);
+
+  newNameEl.addEventListener("keydown", (e) => {
+    if (e.isComposing) return;
+
+    if (e.key === "Enter") {
+      e.preventDefault();
+      const name = newNameEl.value.trim();
+      closeNewName();
+      if (name) post({ cmd: "new-file", name });
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      closeNewName();
+    }
+  });
+
   /* ==================== rendering ==================== */
 
   function open(msg) {
+    // Leaving a draft: write it before the next document takes the screen. No resync --
+    // the tab being left is no longer the active one, and the sidecar reloads it anyway.
+    if (editingTab && editingTab !== msg.tabId) finishEdit(false);
+
     docPath = msg.path || "";
     // Diff mode has no tabs; the sidebar becomes pure hunk outline.
     document.body.classList.toggle("diff-mode", !!msg.diff);
@@ -1047,6 +1193,12 @@
     relpathEl.title = docPath;
     document.title = (msg.title || "mdv") + " — mdv";
     treeSelect(msg.relPath); // keep the tree's highlight and unread dot in step
+
+    // Only a Markdown document has a draft pad: a log, a source file or a diff is
+    // something this window reads, not something it rewrites
+    const editable = !(msg.plain || msg.code || msg.diff);
+    btnEdit.hidden = !editable;
+    if (!editable && editingTab === activeTab) finishEdit(false);
 
     const frag = document.createDocumentFragment();
     els = (msg.blocks || []).map((html) => {
@@ -1090,6 +1242,13 @@
   }
 
   function patch(msg) {
+    // While the draft pad is on screen the textarea is the truth. Applying a patch
+    // would fight the cursor, and the file is re-read when the pad closes.
+    if (editingTab && editingTab === activeTab) {
+      revEl.textContent = "rev " + (msg.rev || 0);
+      return;
+    }
+
     const anchor = captureAnchor();
     let cursor = 0;
 
@@ -1140,6 +1299,16 @@
   }
 
   function empty() {
+    // No document: nothing to draft in, and nothing to write back
+    clearTimeout(editTimer);
+    editingTab = 0;
+    editDirty = false;
+    editorEl.value = "";
+    editorEl.hidden = true;
+    dirtyEl.hidden = true;
+    btnEdit.hidden = true;
+    document.body.classList.remove("edit-mode");
+
     els = [];
     docEl.replaceChildren();
     renderOutline([]);
@@ -1321,11 +1490,18 @@
     quick: renderQuick,
     empty,
 
+    /// Rust hands over the raw Markdown when the draft pad is asked for
+    editText(text) {
+      try { startEdit(String(text)); }
+      catch (e) { toast(T("toast.renderFailed") + e.message); console.error(e); }
+    },
+
     // Called by Rust when the language changes: repaint what the static pass
     // cannot reach, without touching the document or the scroll position.
     lang(code, pref) {
       window.MDV_setLang(code, pref);
       renderTree();
+      paintEditLabels();
       scheduleOutlineSync();
       if (!docPath) empty();
     },
@@ -1571,6 +1747,11 @@
     const ctrl = e.ctrlKey || e.metaKey;
 
     if (ctrl && (k === "p" || k === "P")) { openQuick(); e.preventDefault(); return; }
+    // New file, and the draft pad's toggle. Ctrl+S belongs to the pad, but it must be
+    // swallowed everywhere: the WebView's own "save page" dialog is not this app.
+    if (ctrl && (k === "n" || k === "N")) { openNewName(); e.preventDefault(); return; }
+    if (ctrl && (k === "e" || k === "E")) { toggleEdit(); e.preventDefault(); return; }
+    if (ctrl && (k === "s" || k === "S")) { saveEdit(); e.preventDefault(); return; }
     if (ctrl && (k === "b" || k === "B")) { toggleSide(); e.preventDefault(); return; }
     if (ctrl && (k === "w" || k === "W")) { post({ cmd: "close", id: activeTab }); e.preventDefault(); return; }
     // Shift makes `key` an uppercase "T", so both cases are matched

@@ -21,6 +21,14 @@
       "theme.hint": "点击切换",
 
       "side.files": "文件",
+      "tree.newFileTitle": "新建文件  Ctrl+N",
+      "tree.newName": "新文件名（自动补 .md，Enter 新建，Esc 取消）",
+      "edit.toggle": "编辑",
+      "edit.done": "完成",
+      "edit.toggleTitle": "编辑这份 Markdown  Ctrl+E",
+      "edit.doneTitle": "回到阅读  Ctrl+E",
+      "edit.placeholder": "在这里起稿…（Ctrl+S 保存，Ctrl+E 回到阅读）",
+      "edit.unsaved": "未保存",
       "side.outline": "大纲",
 
       "jump.suffix": "条更新",
@@ -95,6 +103,14 @@
       "theme.hint": "click to switch",
 
       "side.files": "Files",
+      "tree.newFileTitle": "New file  Ctrl+N",
+      "tree.newName": "New file name (.md is added if missing)",
+      "edit.toggle": "Edit",
+      "edit.done": "Done",
+      "edit.toggleTitle": "Edit this Markdown file  Ctrl+E",
+      "edit.doneTitle": "Back to reading  Ctrl+E",
+      "edit.placeholder": "Draft here… (Ctrl+S saves, Ctrl+E goes back to reading)",
+      "edit.unsaved": "unsaved",
       "side.outline": "Outline",
 
       "jump.suffix": "updates",

@@ -22,18 +22,31 @@
 
   <div id="body">
     <aside id="side">
-      <div class="side-head" data-i18n="side.files">文件</div>
+      <div class="side-head" id="head-files">
+        <span data-i18n="side.files">文件</span>
+        <button id="btn-new" data-i18n="tree.newFileTitle" data-i18n-attr="title">＋</button>
+      </div>
+      <input id="new-name" type="text" autocomplete="off" spellcheck="false"
+             data-i18n="tree.newName" data-i18n-attr="placeholder"
+             placeholder="新文件名（自动补 .md，Enter 新建，Esc 取消）" hidden>
       <nav id="tree"></nav>
-      <div class="side-head" data-i18n="side.outline">大纲</div>
+      <div class="side-head" id="head-outline" data-i18n="side.outline">大纲</div>
       <nav id="outline"></nav>
     </aside>
 
     <main id="scroller">
       <div id="crumb">
         <span id="relpath"></span>
-        <span id="crumbmeta"><span id="rev"></span><span id="pos"></span></span>
+        <span id="crumbmeta">
+          <span id="dirty" hidden data-i18n="edit.unsaved">未保存</span>
+          <span id="rev"></span><span id="pos"></span>
+          <button id="btn-edit" hidden data-i18n="edit.toggleTitle" data-i18n-attr="title"><span data-i18n="edit.toggle">编辑</span></button>
+        </span>
       </div>
       <article id="doc" class="prose"></article>
+      <textarea id="editor" hidden spellcheck="false"
+                data-i18n="edit.placeholder" data-i18n-attr="placeholder"
+                placeholder="在这里起稿…（Ctrl+S 保存，Ctrl+E 回到阅读）"></textarea>
     </main>
   </div>
 

@@ -25,6 +25,11 @@
 - The **inbox** is gone. The sidebar lists the root as a **file tree**: folders first, alphabetical, expandable to any depth, one directory read at a time, so browsing a repository costs nothing at startup. Source files and logs are rows like the reports, which is the point -- a .rs used to be invisible in the sidebar.
 - Reports changed since you last opened them still carry the **unread dot**, so "a new report arrived" survives the change; the tree re-lists itself after a debounced filesystem change, and the row of the document on screen is highlighted.
 - **Quick open is now the tree's search box**: a fuzzy subsequence match (`csplain` finds `crates/core/src/plain.rs`), with bonuses for word starts, consecutive runs and a hit inside the file name, and the matched characters highlighted so a surprising hit explains itself. Ranking is stable between keystrokes, and a pasted complete path still wins.
+### New file, and a draft pad
+
+- **`Ctrl+N`** (or the **+** beside the sidebar's 文件 head) creates `name.md` in the folder the tree is showing and opens it in a **draft pad**: raw Markdown in a textarea, the tree still beside it. `Ctrl+E` toggles between writing and reading, and `Ctrl+S` saves -- a second after your last keystroke it also autosaves, so closing the window cannot lose a paragraph.
+- It is for the message you have to send, not for maintaining documents: any Markdown tab can be drafted in, while a log, a source file or a repository view refuses. An existing name is opened rather than truncated, and a name without `.md` gets one -- the pad writes Markdown and nothing else.
+- A draft is a real file: the tree lists it, a bare `mdv` reopens it, and sending it to someone is attaching it. This is the first thing in mdv that writes, so the DESIGN non-goal now reads "no rich editing" instead of "no Markdown editing".
 
 
 ## v0.3.0 — read the code, not just the report

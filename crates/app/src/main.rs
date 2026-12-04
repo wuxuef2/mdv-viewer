@@ -738,6 +738,77 @@ fn main() -> Result<()> {
                         push(&webview, &tree_js(&app, rel));
                     }
 
+                    // A brand new draft: created empty and immediately opened with the
+                    // cursor in it, which is what "new file" means to someone about to
+                    // write a message to a colleague.
+                    Some("new-file") => {
+                        let Some(name) = value.get("name").and_then(|v| v.as_str()) else {
+                            return;
+                        };
+                        match create_draft(&app.root, name) {
+                            Ok(path) => {
+                                reveal(&mut app, &path);
+                                push(&webview, "window.mdv.editText(\"\")");
+                            }
+                            Err(key) => push(
+                                &webview,
+                                &format!("window.mdv.toast({})", js_string(i18n::t(key))),
+                            ),
+                        }
+                    }
+
+                    // The raw Markdown of the document on screen, for the draft pad.
+                    Some("edit") => {
+                        let Some(tab) = app.active_tab() else { return };
+                        if !matches!(tab.content, TabContent::Markdown(_)) {
+                            push(
+                                &webview,
+                                &format!(
+                                    "window.mdv.toast({})",
+                                    js_string(i18n::t("toast.editOnlyMarkdown"))
+                                ),
+                            );
+                            return;
+                        }
+                        match std::fs::read_to_string(tab.path()) {
+                            Ok(text) => push(
+                                &webview,
+                                &format!("window.mdv.editText({})", js_string(text)),
+                            ),
+                            Err(e) => eprintln!("cannot read back {}: {e}", tab.path().display()),
+                        }
+                    }
+
+                    // Write the draft pad back. Markdown only: a log or a diff is not
+                    // text this window may rewrite.
+                    Some("save") => {
+                        let id = value.get("id").and_then(|v| v.as_u64());
+                        let text = value
+                            .get("text")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or_default()
+                            .to_string();
+
+                        let editable = tab_for(&app, id).and_then(|tab| {
+                            matches!(tab.content, TabContent::Markdown(_))
+                                .then(|| tab.path().to_path_buf())
+                        });
+                        let Some(path) = editable else { return };
+
+                        let msg = match std::fs::write(&path, text) {
+                            Ok(()) => {
+                                // Writing it is reading it: no unread dot for your own draft
+                                app.mark_seen(&path);
+                                i18n::t("toast.saved")
+                            }
+                            Err(e) => {
+                                eprintln!("save failed {}: {e}", path.display());
+                                i18n::t("toast.saveFailed")
+                            }
+                        };
+                        push(&webview, &format!("window.mdv.toast({})", js_string(msg)));
+                    }
+
                     Some("quick") => {
                         let q = value
                             .get("query")
@@ -1216,6 +1287,40 @@ fn working_dir() -> PathBuf {
     std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."))
 }
 
+/// Create an empty draft in the scan root, or hand back the file with that name.
+///
+/// A draft is a real file, not a buffer: closing the window must not lose it, a bare
+/// `mdv` finds it again tomorrow, and sending it to a colleague can be a file rather
+/// than a wall of pasted text. It always lands in the root the sidebar is showing --
+/// a name with a separator in it is a path, which is a different feature.
+///
+/// The extension is forced to Markdown: this window can only write Markdown, so a
+/// `notes.txt` draft would open in a renderer with no draft pad.
+fn create_draft(root: &Path, raw: &str) -> Result<PathBuf, &'static str> {
+    let name = raw.trim().trim_matches('"').trim();
+    if name.is_empty() || name.contains('/') || name.contains('\\') {
+        return Err("toast.nameInvalid");
+    }
+
+    let lower = name.to_lowercase();
+    let file = if lower.ends_with(".md") || lower.ends_with(".markdown") {
+        name.to_string()
+    } else {
+        format!("{name}.md")
+    };
+
+    let path = root.join(&file);
+    // An existing file is never truncated: opening it is what the reader meant
+    if path.exists() {
+        return Ok(path);
+    }
+    std::fs::write(&path, "").map_err(|e| {
+        eprintln!("cannot create {}: {e}", path.display());
+        "toast.newFileFailed"
+    })?;
+    Ok(path)
+}
+
 /// Where to land when launched with no arguments: the target of the last launch, if
 /// it is still on disk.
 ///
@@ -1463,6 +1568,35 @@ mod tests {
         // or spell the same directory with a `.` in it. One file must stay one tab.
         assert!(!app.open(dir.join(".").join("a.md")), "the same file must focus, not duplicate");
         assert_eq!(app.tabs.len(), 1);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_new_draft_is_a_markdown_file_that_is_never_truncated() {
+        let dir = std::env::current_dir()
+            .unwrap()
+            .join(format!("mdv-draft-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let draft = create_draft(&dir, "  my draft  ").unwrap();
+        assert_eq!(draft, dir.join("my draft.md"), "whitespace trimmed, .md added");
+        assert_eq!(std::fs::read_to_string(&draft).unwrap(), "", "a draft starts empty");
+
+        // A Markdown extension is kept as typed; anything else gets `.md` appended, so
+        // what opens is always the renderer that has a draft pad
+        assert_eq!(create_draft(&dir, "notes.markdown").unwrap(), dir.join("notes.markdown"));
+        assert_eq!(create_draft(&dir, "notes.txt").unwrap(), dir.join("notes.txt.md"));
+
+        // An existing file is handed back, never emptied
+        std::fs::write(dir.join("keep.md"), "# keep\n").unwrap();
+        assert_eq!(create_draft(&dir, "keep.md").unwrap(), dir.join("keep.md"));
+        assert_eq!(std::fs::read_to_string(dir.join("keep.md")).unwrap(), "# keep\n");
+
+        // A name with a separator in it is a path, which is a different feature
+        assert_eq!(create_draft(&dir, "sub/x.md"), Err("toast.nameInvalid"));
+        assert_eq!(create_draft(&dir, "  "), Err("toast.nameInvalid"));
 
         let _ = std::fs::remove_dir_all(&dir);
     }

@@ -214,12 +214,43 @@ body.side-off #side { display: none; }
 
 .side-head {
   flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
   padding: 11px 14px 8px;
   font-size: 11px;
   letter-spacing: .09em;
   text-transform: uppercase;
   color: var(--fg-dim);
 }
+
+/* The "+" that starts a draft, and the name box it opens */
+#btn-new {
+  border: 0;
+  background: transparent;
+  color: var(--fg-dim);
+  font-family: var(--font-text);
+  font-size: 14px;
+  line-height: 1;
+  padding: 2px 6px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+#btn-new:hover { background: var(--bg-hover); color: var(--fg-strong); }
+#new-name {
+  display: block;
+  margin: 0 8px 8px;
+  padding: 5px 8px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--bg);
+  color: var(--fg-strong);
+  font-family: var(--font-text);
+  font-size: 12px;
+  outline: none;
+}
+#new-name:focus { border-color: var(--accent); }
+#new-name[hidden] { display: none; }
 
 /* ---------- file tree ---------- */
 /* The tree takes the larger share of the sidebar and scrolls on its own: it is what
@@ -363,8 +394,51 @@ body.side-off #side { display: none; }
   direction: rtl;
   text-align: left;
 }
-#crumbmeta { display: flex; gap: 14px; white-space: nowrap; }
+#crumbmeta { display: flex; align-items: center; gap: 14px; white-space: nowrap; }
 #rev::before { content: "● "; color: var(--accent); }
+
+/* The draft pad toggle, and the unsaved marker that sits next to it */
+#btn-edit {
+  border: 0;
+  background: transparent;
+  color: var(--fg-dim);
+  font-family: var(--font-text);
+  font-size: 11px;
+  line-height: 1;
+  padding: 2px 8px;
+  border-radius: 4px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+#btn-edit:hover { background: var(--bg-hover); color: var(--fg-strong); }
+#btn-edit[hidden] { display: none; }
+body.edit-mode #btn-edit { color: var(--accent); }
+#dirty { color: var(--accent); opacity: .9; }
+
+/* The draft pad: the same measure and padding as the article, so switching between
+   writing and reading does not move the text sideways */
+#editor {
+  display: block;
+  width: 100%;
+  max-width: var(--measure);
+  min-height: 70vh;
+  margin: 0 auto;
+  padding: 26px 28px 40vh;
+  border: 0;
+  outline: none;
+  resize: none;
+  background: transparent;
+  color: var(--fg);
+  font-family: var(--font-mono);
+  font-size: 14px;
+  line-height: 1.72;
+  tab-size: 2;
+  caret-color: var(--accent);
+}
+#editor[hidden] { display: none; }
+body.edit-mode #doc { display: none; }
+/* Writing has no use for a heading outline; the tree keeps the space instead */
+body.edit-mode #head-outline, body.edit-mode #outline { display: none; }
 
 .prose {
   max-width: var(--measure);
@@ -615,7 +689,7 @@ body.diff-mode .prose { max-width: none; }
   margin: 6px 0 18px;
 }
 
-body.diff-mode .side-head[data-i18n="side.files"], body.diff-mode #tree { display: none; }
+body.diff-mode #head-files, body.diff-mode #tree { display: none; }
 
 /* ---------- copy button on code blocks ---------- */
 pre .copy-code {
@@ -701,7 +775,7 @@ body.plain-mode .prose > .blk { margin: 0; }
 
 /* A source file has no outline yet: hiding the pane beats an empty column under
    a heading that promises navigation. */
-body.code-mode .side-head[data-i18n="side.outline"], body.code-mode #outline { display: none; }
+body.code-mode #head-outline, body.code-mode #outline { display: none; }
 
 /* Ligatures draw `!=` as one glyph. Pretty in a code block you skim; wrong when
    the exact characters are what you are reading. */

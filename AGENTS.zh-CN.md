@@ -51,7 +51,7 @@ docs/RELEASE-*.md    docs/RELEASE-*.zh-CN.md
 ## 改完怎么验
 
 ```powershell
-cargo test                                                    # 137 个单元测试（core 100 + app 37）
+cargo test                                                    # 138 个单元测试（core 100 + app 38）
 node --check web/app.js                                       # 只查语法，无打包步骤
 powershell -ExecutionPolicy Bypass -File scripts\live-test.ps1  # 流式渲染验收
 cargo build --release                                         # 顺带验证 rc.exe 生成图标
