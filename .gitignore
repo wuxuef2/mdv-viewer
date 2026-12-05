@@ -1,25 +1,34 @@
-# Rust æ„å»ºäº§ç‰©
+# Build output
 /target
 
-# éªŒæ”¶æˆªå›¾ä¸æ—¥å¿—
+# Acceptance screenshots and logs
 /.shots
 
-# æœ¬åœ°ä¸´æ—¶æµ‹è¯•æŠ¥å‘Šï¼ˆç”± scripts/live-test.ps1 ç”Ÿæˆï¼‰
+# Local scratch reports written by scripts/live-test.ps1
 /reports/live.md
 /reports/reading.md
 
-# ÔËĞĞÆÚ²úÎï
+# Runtime droppings
 /debug.log
 
-# µ¥ÊµÀı²âÊÔ²úÎï
+# Single-instance test droppings
 /crates/app/mdv-test-port.txt
 
-# µ¥ÊµÀı¶Ë¿ÚÎÄ¼şµÄ¶µµ×Î»ÖÃ£¨ÁÙÊ±Ä¿Â¼Ğ´²»½øÈ¥Ê±»áÂäµ½ÕâÀï£©
+# Fallback location for the single-instance port file, used when temp is not writable
 /.mdv-port
 
-# ·¢²¼´ò°ü²úÎï£¨±¾µØÉú³É£¬²»×÷ÎªÔ´ÂëÌá½»£©
+# Release packaging output (built locally, never committed)
 /dist
 
-# ÓïÑÔÆ«ºÃÅäÖÃµÄ¶µµ×Ğ´ÈëÎ»ÖÃ
+# Fallback locations for the preference file
 /.mdv-config.json
 /mdv-config.json
+
+# Python bytecode (assets/make_icon.py is run by hand)
+__pycache__/
+*.pyc
+
+# OS metadata
+Thumbs.db
+desktop.ini
+.DS_Store

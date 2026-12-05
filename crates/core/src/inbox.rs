@@ -38,7 +38,9 @@ pub struct Budget {
 /// Collect everything this window can display: Markdown, plain text and source code.
 ///
 /// Reports and the two line-oriented kinds get separate budgets, so a directory
-/// of dumps cannot crowd the reports out of quick open.
+/// of dumps cannot crowd the reports out of quick open. The kinds keep their order
+/// in the result -- reports, then plain text, then source -- because that is the
+/// order a palette opened with nothing typed shows.
 pub fn scan_readable(root: &Path, max_depth: usize, budget: Budget) -> Vec<PathBuf> {
     scan(root, max_depth, budget)
 }
@@ -52,12 +54,19 @@ fn scan(root: &Path, max_depth: usize, budget: Budget) -> Vec<PathBuf> {
     };
     walk(root, 0, max_depth, &mut found);
 
-    let mut out = found.markdown;
-    out.extend(found.plain);
-    out.extend(found.code);
-    out.sort();
-    out.dedup();
+    // Sorted inside each kind, not across them: sorting the whole list would put a
+    // `.rs` before the report that talks about it the moment the names say so,
+    // which is exactly the order quick open's empty query must not have.
+    let mut out = sorted_unique(found.markdown);
+    out.extend(sorted_unique(found.plain));
+    out.extend(sorted_unique(found.code));
     out
+}
+
+fn sorted_unique(mut paths: Vec<PathBuf>) -> Vec<PathBuf> {
+    paths.sort();
+    paths.dedup();
+    paths
 }
 
 /// Everything a scan has collected so far, and how much of each kind is still wanted.
@@ -297,8 +306,21 @@ fn is_boundary(c: char) -> bool {
 /// `candidate`, which is exactly what the palette highlights.
 pub fn fuzzy_score(query: &str, candidate: &str) -> Option<(i32, Vec<usize>)> {
     let wanted: Vec<char> = query.chars().collect();
+    score_chars(&wanted, candidate)
+}
+
+/// [`fuzzy_score`] with the query already split into characters.
+///
+/// `match_paths` ranks thousands of candidates against one query, so the query is
+/// split once instead of once per candidate.
+fn score_chars(wanted: &[char], candidate: &str) -> Option<(i32, Vec<usize>)> {
     if wanted.is_empty() {
         return Some((0, Vec::new()));
+    }
+    // A character is at least one byte, so a shorter candidate cannot match whatever
+    // it is made of. This rejects most of a large catalog before it is even decoded.
+    if candidate.len() < wanted.len() {
+        return None;
     }
     let chars: Vec<char> = candidate.chars().collect();
     if chars.len() < wanted.len() {
@@ -309,7 +331,7 @@ pub fn fuzzy_score(query: &str, candidate: &str) -> Option<(i32, Vec<usize>)> {
     let mut positions: Vec<usize> = Vec::with_capacity(wanted.len());
     let mut previous: Option<usize> = None;
 
-    for want in &wanted {
+    for want in wanted {
         let from = previous.map(|p| p + 1).unwrap_or(0);
         let at = (from..chars.len()).find(|&i| chars[i].eq_ignore_ascii_case(want))?;
 
@@ -317,7 +339,7 @@ pub fn fuzzy_score(query: &str, candidate: &str) -> Option<(i32, Vec<usize>)> {
         if at == 0 || is_boundary(chars[at - 1]) {
             score += 8;
         }
-        if previous == Some(at.wrapping_sub(1)) {
+        if previous.map(|p| p + 1) == Some(at) {
             score += 6;
         }
         if chars[at] == *want {
@@ -375,11 +397,12 @@ pub fn match_paths<'a>(
     }
 
     let mut hits: Vec<(i32, usize, &'a PathBuf, Vec<usize>)> = Vec::new();
+    let wanted: Vec<char> = query.chars().collect();
     for (i, path) in files.iter().enumerate() {
         let Some(label) = labels.get(i) else {
             continue;
         };
-        if let Some((score, positions)) = fuzzy_score(query, label) {
+        if let Some((score, positions)) = score_chars(&wanted, label) {
             hits.push((score, label.chars().count(), path, positions));
         }
     }
@@ -645,6 +668,18 @@ mod tests {
         );
         assert!(all.iter().any(|p| p.ends_with("main.rs")));
         assert!(all.iter().any(|p| p.ends_with("Cargo.toml")));
+
+        // The kinds keep their order: this is what an empty quick open lists first,
+        // so a source tree must not push the reports down the list
+        let tail: Vec<String> = all
+            .iter()
+            .map(|p| p.file_name().unwrap().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(
+            tail,
+            vec!["report.md", "run.log", "tail.txt", "Cargo.toml", "main.rs"],
+            "reports, then plain text, then source; alphabetical inside each kind"
+        );
 
         // Each budget is independent: running out of one must not cost another kind
         let no_code = scan_readable(

@@ -90,7 +90,10 @@ pub fn split_list_items(html: &str) -> Option<ListItems> {
 
     while i < bytes.len() {
         if bytes[i..].starts_with(b"</li>") {
-            depth -= 1;
+            // A stray close tag means the markup is not what this scan assumes (comrak
+            // never emits one). Give up on the block instead of underflowing the depth
+            // counter -- a whole-block replace is the correct fallback.
+            depth = depth.checked_sub(1)?;
             i += 5;
             if depth == 0 {
                 // Swallow the following newline so join() reproduces the original bytes.

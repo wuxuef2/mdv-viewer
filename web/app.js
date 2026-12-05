@@ -214,6 +214,21 @@
     markIdx = -1;
     markScroll = -1;
     if (!rulerEl) return;
+
+    // Only the log renderer tints rows, so only a log can have marks. A report or a
+    // source file would pay for a full-document selector scan and a measurement pass
+    // on every single patch to find out it has none.
+    const logRows =
+      document.body.classList.contains("plain-mode") &&
+      !document.body.classList.contains("code-mode");
+    if (!logRows) {
+      if (!rulerEl.hidden) {
+        rulerEl.hidden = true;
+        rulerEl.replaceChildren();
+      }
+      return;
+    }
+
     const bad = docEl.querySelectorAll(".pline.plog-err, .pline.plog-warn");
     const total = scroller.scrollHeight;
     if (!bad.length || !total) {
@@ -1085,6 +1100,9 @@
 
   /** Put the keyboard into the tree, starting from the open document. */
   function treeFocus() {
+    // Ctrl+Shift+E is meant to put the keyboard *in the file list*; with the sidebar
+    // folded away the focus would go to something invisible.
+    revealSide();
     if (!treeRowList.length) {
       treeFocusRow(treeCurrent || "");
       if (!treeRowList.length) return;
@@ -1175,22 +1193,67 @@
     renderTree();
   }
 
-  /** Rust saw something change on disk: ask again for the folders already listed. */
+  /**
+   * Rust saw something change on disk: ask again for the folders already listed.
+   *
+   * Coalesced, because a streaming report pushes "something changed" with every patch
+   * and each answer rebuilds the whole tree: without this, a tree with a dozen open
+   * folders relists all of them several times a second while a report is being written.
+   */
+  let treeStaleTimer = 0;
   function treeStale() {
-    for (const [rel, dir] of treeDirs) {
-      if (dir.loaded) post({ cmd: "children", rel });
-    }
+    clearTimeout(treeStaleTimer);
+    treeStaleTimer = setTimeout(() => {
+      treeStaleTimer = 0;
+      for (const [rel, dir] of treeDirs) {
+        if (dir.loaded) post({ cmd: "children", rel });
+      }
+    }, 120);
   }
 
   /** The document on screen moved: move the highlight and clear its unread dot. */
   function treeSelect(rel) {
     treeCurrent = rel || "";
+    revealTreePath(treeCurrent);
     for (const dir of treeDirs.values()) {
       for (const node of dir.nodes) {
         if (node.rel === treeCurrent) node.unread = false;
       }
     }
     renderTree();
+  }
+
+  /**
+   * Expand the folders above the document on screen, so its highlighted row is
+   * actually visible.
+   *
+   * A report opened from quick open, from the command line or from a `path:line`
+   * reference can sit under folders nobody expanded yet, and a highlight you cannot
+   * see is not a highlight. Only ever expands -- folding a folder is the reader's
+   * decision -- and only walks folders the tree is already showing, so a path outside
+   * the root, or a repository view whose "path" is a label, expands nothing.
+   */
+  function revealTreePath(rel) {
+    if (!rel || rel === ".") return;
+    const parts = rel.split("/");
+    if (parts.length < 2) return;
+
+    const root = treeDirs.get("");
+    if (!root || !root.loaded) return;
+
+    let parent = "";
+    for (let i = 0; i < parts.length - 1; i++) {
+      const name = parts[i];
+      const from = treeDirs.get(parent);
+      if (!from || !from.loaded) return;
+      if (!from.nodes.some((n) => n.dir && n.name === name)) return;
+
+      parent = parent ? parent + "/" + name : name;
+      const dir = treeDir(parent);
+      if (!dir.expanded) dir.expanded = true;
+      // Asking for a folder that already has its rows would only cost a relist
+      if (!dir.loaded) post({ cmd: "children", rel: parent });
+    }
   }
   /* ==================== outline ==================== */
 
@@ -1218,6 +1281,8 @@
 
     outlineEl.replaceChildren(frag);
     outlineEl.scrollTop = 0;
+    // The rows are new, so the highlight has to be applied to them again
+    outlineActive = -1;
   }
 
   function gotoBlock(index) {
@@ -1235,6 +1300,8 @@
   }
 
   let outlineRaf = 0;
+  /// Which outline row is currently highlighted, so the pane is only scrolled when it moves
+  let outlineActive = -1;
   function scheduleOutlineSync() {
     if (outlineRaf) return;
     outlineRaf = requestAnimationFrame(() => {
@@ -1265,8 +1332,13 @@
     for (let i = 0; i < nodes.length; i++) {
       nodes[i].classList.toggle("active", i === best);
     }
-    const act = nodes[best];
-    if (act && act.scrollIntoView) act.scrollIntoView({ block: "nearest" });
+    // Scrolling the outline is a layout write; doing it on every frame fights the
+    // reader's own scrolling of the pane for a position that has not moved.
+    if (best !== outlineActive) {
+      outlineActive = best;
+      const act = nodes[best];
+      if (act && act.scrollIntoView) act.scrollIntoView({ block: "nearest" });
+    }
 
     // The pinned bar follows the same reading line: the current heading only pins once
     // it has scrolled under it
@@ -1279,10 +1351,19 @@
   /* ==================== pinned heading ==================== */
 
   // Where the crumb ends is where the pinned bar starts; measured rather than assumed,
-  // because the crumb grows when the path wraps
+  // because the crumb grows when the path wraps. The write is skipped while the height
+  // is unchanged: this runs on every scroll frame, and rewriting a custom property
+  // invalidates style for the whole article.
+  let crumbHeight = -1;
+  /// The heading chain the pinned bar currently shows, so an unchanged chain is not redrawn
+  let pinSignature = "";
   function measureCrumb() {
     const crumb = document.getElementById("crumb");
-    if (crumb) scroller.style.setProperty("--crumb-h", crumb.offsetHeight + "px");
+    if (!crumb) return;
+    const height = crumb.offsetHeight;
+    if (height === crumbHeight) return;
+    crumbHeight = height;
+    scroller.style.setProperty("--crumb-h", height + "px");
   }
 
   /** Pin the current heading and its ancestors over the text, like VS Code's sticky scroll. */
@@ -1297,6 +1378,7 @@
       !document.body.classList.contains("code-mode") &&
       !document.body.classList.contains("diff-mode");
     if (best === null || best === undefined || !pinnable) {
+      pinSignature = "";
       if (!pinEl.hidden) {
         pinEl.hidden = true;
         pinEl.replaceChildren();
@@ -1316,6 +1398,13 @@
       }
       if (level <= 1) break;
     }
+
+    // The bar is redrawn only when the chain actually changed. Rebuilding it on every
+    // frame would throw away and recreate the same buttons 60 times a second while
+    // the reader scrolls through one section.
+    const signature = chain.map((item) => item.block).join(",");
+    if (!pinEl.hidden && signature === pinSignature) return;
+    pinSignature = signature;
 
     pinEl.hidden = false;
     const frag = document.createDocumentFragment();
@@ -1572,6 +1661,9 @@
   /* ---------- new file ---------- */
 
   function openNewName() {
+    // The box lives in the sidebar, so asking for a new file with the sidebar
+    // collapsed would put the cursor somewhere nobody can see.
+    revealSide();
     newNameEl.hidden = false;
     newNameEl.value = "";
     newNameEl.focus();
@@ -1640,7 +1732,13 @@
     observeMermaid();
 
     // Restore order: where history sends us > this tab's remembered position >
-    // follow the tail if still writing > top
+    // follow the tail if still writing > top.
+    //
+    // The update counter belongs to the document that was on screen a moment ago, so
+    // it is reset here rather than per branch: an "N updates" pill carried over from
+    // another tab counts something the reader never saw arrive.
+    pending = 0;
+    jumpEl.hidden = true;
     const navRatio = navTarget;
     navTarget = null;
     const saved = navRatio !== null ? navRatio : tabScroll.get(activeTab);
@@ -1659,8 +1757,6 @@
     } else {
       setStick(false);
       scroller.scrollTop = 0;
-      pending = 0;
-      jumpEl.hidden = true;
     }
     updateProgress();
     // Layout settles a frame or two after restoring (content-visibility), so sync the outline again
@@ -1745,7 +1841,16 @@
       rulerEl.hidden = true;
       rulerEl.replaceChildren();
       marks = [];
+      markIdx = -1;
+      markScroll = -1;
     }
+
+    // The document is gone, so everything that described it goes too: a path:line
+    // reference or a quote computed against the previous file would name the wrong one.
+    docPath = "";
+    lineStarts = [];
+    pending = 0;
+    jumpEl.hidden = true;
 
     els = [];
     docEl.replaceChildren();
@@ -1964,6 +2069,11 @@
     setTimeout(() => scheduleOutlineSync(), 30);
   }
 
+  /** Show the sidebar if it is hidden: a control inside it is useless while it is. */
+  function revealSide() {
+    if (document.body.classList.contains("side-off")) toggleSide();
+  }
+
   /* ==================== public API ==================== */
 
   window.mdv = {
@@ -2086,12 +2196,15 @@
 
   function refreshFindCount() {
     if (!findCountEl) return;
+    if (!findInputEl.value) {
+      findCountEl.textContent = "";
+      findCountEl.classList.remove("miss");
+      return;
+    }
     if (!findRanges.length) {
-      const bad = findInputEl.value && !findPattern();
-    findCountEl.textContent = findInputEl.value
-      ? (bad ? T("find.invalid") : (window.MDV_T ? T("find.none") : ""))
-      : "";
-      findCountEl.classList.toggle("miss", !!findInputEl.value);
+      // An unfinished regex is not the same answer as "this word is not here"
+      findCountEl.textContent = findPattern() ? T("find.none") : T("find.invalid");
+      findCountEl.classList.add("miss");
       return;
     }
     findCountEl.classList.remove("miss");

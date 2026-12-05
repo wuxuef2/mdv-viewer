@@ -6,8 +6,8 @@ license.workspace = true
 description = "mdv 的纯逻辑内核：Markdown 解析成块、块级 diff、引用生成、文件监听"
 
 [dependencies]
-# 默认 features 是 ["cli", "syntect-onig", "bon"]，
-# 会拖进 clap 和需要编译 C 代码的 oniguruma —— 全部关掉。
+# Default features are ["cli", "syntect-onig", "bon"]; they pull in clap and
+# oniguruma (which needs a C compiler), so all of them are off.
 comrak = { version = "1.2", default-features = false }
 similar = "3"
 xxhash-rust = { version = "0.8", features = ["xxh3"] }

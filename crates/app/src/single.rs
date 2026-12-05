@@ -121,7 +121,7 @@ where
     let written = write_port(port);
     if written.is_none() {
         // Without a port file later instances cannot find us, but the listener itself still runs
-        eprintln!("单实例端口文件写不进任何候选位置，转发可能失效");
+        eprintln!("single-instance: no writable port file, forwarding may not work");
     }
 
     std::thread::Builder::new()

@@ -17,7 +17,7 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 anyhow = { workspace = true }
 arboard = "3"
-# 纯 Rust 后端（默认 rust_backend），不引入 C 依赖
+# Pure-Rust backend (default `rust_backend`), so no C dependency
 flate2 = "1"
 clap = { version = "4", features = ["derive"] }
 # Detects the system locale for the "auto" UI language setting.

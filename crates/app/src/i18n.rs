@@ -392,9 +392,13 @@ fn save() {
     eprintln!("could not persist the preferences ({last_error})");
 }
 
-/// One of the few strings Rust itself emits. An unknown key returns the key,
-/// which makes a missing translation obvious instead of silently blank.
-pub fn t(key: &str) -> &'static str {
+/// One of the few strings Rust itself emits.
+///
+/// An unknown key comes back as the key, not as a blank or a placeholder: a gap then
+/// shows on screen as `toast.something` and gets noticed, which is the same rule the
+/// frontend dictionary follows. That is why the key is `'static` here -- the argument
+/// is always a literal, and handing it back costs nothing.
+pub fn t(key: &'static str) -> &'static str {
     match (lang(), key) {
         (Lang::Zh, "toast.copied") => "已复制引用，粘回给 agent 即可",
         (Lang::En, "toast.copied") => "Quote copied - paste it back into your agent",
@@ -436,7 +440,7 @@ pub fn t(key: &str) -> &'static str {
         (Lang::En, "theme.dark") => "Appearance: dark",
         (Lang::Zh, "theme.hint") => "点击切换",
         (Lang::En, "theme.hint") => "click to switch",
-        _ => "?",
+        _ => key,
     }
 }
 
@@ -531,7 +535,7 @@ mod tests {
         for key in keys {
             for pref in [LangPref::Zh, LangPref::En] {
                 set_pref(pref);
-                assert_ne!(t(key), "?", "{key} is missing for {pref:?}");
+                assert_ne!(t(key), key, "{key} is missing for {pref:?}");
             }
         }
         set_pref(LangPref::Auto);
@@ -541,7 +545,7 @@ mod tests {
     fn unknown_key_is_flagged() {
         let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
         set_pref(LangPref::En);
-        assert_eq!(t("nope.nothing"), "?");
+        assert_eq!(t("nope.nothing"), "nope.nothing", "the key is the visible gap");
         set_pref(LangPref::Auto);
     }
 

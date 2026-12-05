@@ -189,6 +189,17 @@ impl App {
         }
     }
 
+    /// Count the document on screen as read.
+    ///
+    /// Every way of arriving at a tab -- a click, Ctrl+Tab, quick open -- means the
+    /// reader is looking at it, so every one of them clears the unread dot. One method,
+    /// because a route that forgot to would leave a dot on the file being read.
+    fn mark_active_seen(&mut self) {
+        if let Some(path) = self.active_tab().map(|t| t.path().to_path_buf()) {
+            self.mark_seen(&path);
+        }
+    }
+
     fn active_tab(&self) -> Option<&Tab> {
         self.tabs.get(self.active)
     }
@@ -613,6 +624,16 @@ fn main() -> Result<()> {
     event_loop.run(move |event, _target, control_flow| {
         *control_flow = ControlFlow::Wait;
 
+        // Everything the frontend needs after the set of tabs, or the active one,
+        // changed: the strip, the document, the window title. One place, so a route
+        // that forgets one of the three cannot exist. `open_js` answers with the empty
+        // page when no tab is left, which is what closing the last one must show.
+        let redraw = |app: &App| {
+            push(&webview, &state_js(app));
+            push(&webview, &open_js(app));
+            window.set_title(&window_title(app));
+        };
+
         // Every route that opens a file ends the same way: watch it, count it read,
         // then push the three things the frontend redraws. One place, so a new route
         // cannot forget the tab strip or the window title. The tree needs no push: the
@@ -624,9 +645,7 @@ fn main() -> Result<()> {
             // Quick open's first screen: what you were reading before the catalog
             i18n::remember_recent(&absolute_path(path));
             remember_session(app);
-            push(&webview, &state_js(app));
-            push(&webview, &open_js(app));
-            window.set_title(&window_title(app));
+            redraw(app);
         };
 
         match event {
@@ -738,9 +757,7 @@ fn main() -> Result<()> {
                         }
                         // The tree's first level, before anything else needs it
                         push(&webview, &tree_js(&app, ""));
-                        push(&webview, &state_js(&app));
-                        push(&webview, &open_js(&app));
-                        window.set_title(&window_title(&app));
+                        redraw(&app);
                     }
 
                     Some("open") => {
@@ -754,13 +771,8 @@ fn main() -> Result<()> {
                         if let Some(id) = value.get("id").and_then(|v| v.as_u64()) {
                             app.activate(id);
                             remember_session(&app);
-                            if let Some(p) = app.active_tab().map(|t| t.path().to_path_buf()) {
-
-                                app.mark_seen(&p);
-                            }
-                            push(&webview, &state_js(&app));
-                            push(&webview, &open_js(&app));
-                            window.set_title(&window_title(&app));
+                            app.mark_active_seen();
+                            redraw(&app);
                         }
                     }
 
@@ -768,21 +780,17 @@ fn main() -> Result<()> {
                         if let Some(id) = value.get("id").and_then(|v| v.as_u64()) {
                             app.close(id);
                             remember_session(&app);
-                            push(&webview, &state_js(&app));
-
-                            if !app.tabs.is_empty() {
-                                push(&webview, &open_js(&app));
-                            }
-                            window.set_title(&window_title(&app));
+                            redraw(&app);
                         }
                     }
 
                     Some("next") | Some("prev") => {
                         let forward = value.get("cmd").and_then(|c| c.as_str()) == Some("next");
                         app.cycle(forward);
-                        push(&webview, &state_js(&app));
-                        push(&webview, &open_js(&app));
-                        window.set_title(&window_title(&app));
+                        // Cycling lands on a tab the same way clicking it does
+                        app.mark_active_seen();
+                        remember_session(&app);
+                        redraw(&app);
                     }
 
                     Some("reload") => {
@@ -816,10 +824,7 @@ fn main() -> Result<()> {
                                 reveal(&mut app, &path);
                                 push(&webview, "window.mdv.editText(\"\")");
                             }
-                            Err(key) => push(
-                                &webview,
-                                &format!("window.mdv.toast({})", js_string(i18n::t(key))),
-                            ),
+                            Err(key) => push(&webview, &toast_js(i18n::t(key))),
                         }
                     }
 
@@ -827,13 +832,7 @@ fn main() -> Result<()> {
                     Some("edit") => {
                         let Some(tab) = app.active_tab() else { return };
                         if !matches!(tab.content, TabContent::Markdown(_)) {
-                            push(
-                                &webview,
-                                &format!(
-                                    "window.mdv.toast({})",
-                                    js_string(i18n::t("toast.editOnlyMarkdown"))
-                                ),
-                            );
+                            push(&webview, &toast_js(i18n::t("toast.editOnlyMarkdown")));
                             return;
                         }
                         match std::fs::read_to_string(tab.path()) {
@@ -872,7 +871,7 @@ fn main() -> Result<()> {
                                 i18n::t("toast.saveFailed")
                             }
                         };
-                        push(&webview, &format!("window.mdv.toast({})", js_string(msg)));
+                        push(&webview, &toast_js(msg));
                     }
 
                     Some("quick") => {
@@ -931,13 +930,7 @@ fn main() -> Result<()> {
                                 push(&webview, js);
                                 push(&webview, "window.mdv.mermaidLoaded()");
                             }
-                            None => push(
-                                &webview,
-                                &format!(
-                                    "window.mdv.toast({})",
-                                    js_string(i18n::t("toast.mermaidFailed"))
-                                ),
-                            ),
+                            None => push(&webview, &toast_js(i18n::t("toast.mermaidFailed"))),
                         }
                     }
 
@@ -988,13 +981,7 @@ fn main() -> Result<()> {
                                     &format!("window.mdv.gotoLine({line}, {end})"),
                                 );
                             }
-                            None => push(
-                                &webview,
-                                &format!(
-                                    "window.mdv.toast({})",
-                                    js_string(i18n::t("toast.refMissing"))
-                                ),
-                            ),
+                            None => push(&webview, &toast_js(i18n::t("toast.refMissing"))),
                         }
                     }
                     // Alt+Z: long code lines either wrap or keep the columns they were
@@ -1069,7 +1056,9 @@ fn main() -> Result<()> {
                         else {
                             return;
                         };
-                        let target = base.join(href);
+                        let Some(target) = link_target(&base, href) else {
+                            return;
+                        };
                         if !target.is_file() {
                             eprintln!("linked file not found: {}", target.display());
                             return;
@@ -1085,13 +1074,7 @@ fn main() -> Result<()> {
                         match app.reopen() {
                             Some(path) => reveal(&mut app, &path),
                             // Silent failure would look like a broken shortcut
-                            None => push(
-                                &webview,
-                                &format!(
-                                    "window.mdv.toast({})",
-                                    js_string(i18n::t("toast.noClosedTab"))
-                                ),
-                            ),
+                            None => push(&webview, &toast_js(i18n::t("toast.noClosedTab"))),
                         }
                     }
 
@@ -1133,13 +1116,7 @@ fn main() -> Result<()> {
                         let Some(tab) = tab_for(&app, id) else { return };
                         let path = tab.path().to_path_buf();
                         if !reveal_in_folder(&path) {
-                            push(
-                                &webview,
-                                &format!(
-                                    "window.mdv.toast({})",
-                                    js_string(i18n::t("toast.revealFailed"))
-                                ),
-                            );
+                            push(&webview, &toast_js(i18n::t("toast.revealFailed")));
                         }
                     }
 
@@ -1187,7 +1164,7 @@ fn main() -> Result<()> {
                             Some(Ok(())) => i18n::t("toast.copied"),
                             _ => i18n::t("toast.copyFailed"),
                         };
-                        push(&webview, &format!("window.mdv.toast({})", js_string(msg)));
+                        push(&webview, &toast_js(msg));
                     }
 
                     Some(other) => eprintln!("unknown IPC command: {other}"),
@@ -1322,7 +1299,7 @@ fn patch_js(p: &Patch) -> String {
 }
 
 fn debug_patch(p: &Patch) {
-    if std::env::var_os("MDV_DEBUG").is_some() {
+    if debug_enabled() {
         let kinds: Vec<&str> = p
             .ops
             .iter()
@@ -1340,6 +1317,13 @@ fn debug_patch(p: &Patch) {
             kinds.join(" ")
         );
     }
+}
+
+/// Is `MDV_DEBUG` set? Asked once: this is read on every patch, and a lookup of the
+/// process environment takes a lock on Windows.
+fn debug_enabled() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("MDV_DEBUG").is_some())
 }
 
 fn window_title(app: &App) -> String {
@@ -1638,6 +1622,59 @@ fn relative_to_root(root: &Path, p: &Path) -> String {
     }
 }
 
+/// The file an `<a href>` in a report points at, resolved against the document's own
+/// folder.
+///
+/// An `href` is a URL, not a path, and two things in it are not part of the path:
+/// comrak percent-encodes it (`my report.md` arrives as `my%20report.md`) and a link
+/// may name a heading inside the target (`other.md#findings`) or carry a query. Both
+/// have to be undone before the file system is asked, or a perfectly good link reads
+/// as "not found". Returns `None` when nothing is left to open, which is the case for
+/// a bare `#anchor` -- the frontend scrolls those itself.
+fn link_target(base: &Path, href: &str) -> Option<PathBuf> {
+    let end = href.find(|c| c == '#' || c == '?').unwrap_or(href.len());
+    let path = &href[..end];
+    if path.is_empty() {
+        return None;
+    }
+
+    let decoded = percent_decode(path);
+    let raw = Path::new(&decoded);
+    Some(if raw.is_absolute() {
+        raw.to_path_buf()
+    } else {
+        base.join(raw)
+    })
+}
+
+/// Decode `%XX` escapes, leaving a stray `%` alone.
+///
+/// The bytes are decoded, not the characters, because that is what the encoding is:
+/// `%E6%8A%A5%E5%91%8A` is one Chinese file name, not three Latin-1 ones.
+fn percent_decode(text: &str) -> String {
+    if !text.contains('%') {
+        return text.to_string();
+    }
+
+    let bytes = text.as_bytes();
+    let mut out: Vec<u8> = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            let high = (bytes[i + 1] as char).to_digit(16);
+            let low = (bytes[i + 2] as char).to_digit(16);
+            if let (Some(high), Some(low)) = (high, low) {
+                out.push((high * 16 + low) as u8);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
 /// Put `text` on the clipboard and report the outcome.
 ///
 /// Every copy in the app goes through here: the clipboard can be held by another
@@ -1647,20 +1684,31 @@ fn copy_text(
     clipboard: &mut Option<arboard::Clipboard>,
     webview: &wry::WebView,
     text: String,
-    copied_key: &str,
+    copied_key: &'static str,
 ) {
     let msg = match clipboard.as_mut().map(|c| c.set_text(text)) {
         Some(Ok(())) => i18n::t(copied_key),
         _ => i18n::t("toast.copyFailed"),
     };
-    push(webview, &format!("window.mdv.toast({})", js_string(msg)));
+    push(webview, &toast_js(msg));
+}
+
+/// `window.mdv.toast("...")`. Nearly every command that can fail says so this way,
+/// and the escaping has to be identical everywhere.
+fn toast_js(msg: &str) -> String {
+    format!("window.mdv.toast({})", js_string(msg))
 }
 
 fn js_of<T: serde::Serialize>(v: &T) -> String {
-    // JSON is a valid JS expression, but U+2028/U+2029 break older engines, so escape them
-    serde_json::to_string(v)
-        .unwrap_or_else(|_| String::from("null"))
-        .replace('\u{2028}', "\\u2028")
+    let json = serde_json::to_string(v).unwrap_or_else(|_| String::from("null"));
+    // JSON is a valid JS expression, but U+2028/U+2029 are line terminators to older
+    // engines, so they have to be escaped. The scan comes first because this runs on
+    // every payload -- a whole document travels through here on a tab switch -- and
+    // the escapes are essentially never present.
+    if !json.contains('\u{2028}') && !json.contains('\u{2029}') {
+        return json;
+    }
+    json.replace('\u{2028}', "\\u2028")
         .replace('\u{2029}', "\\u2029")
 }
 
@@ -1853,6 +1901,51 @@ mod tests {
     #[test]
     fn js_string_escapes_quotes() {
         assert_eq!(js_string("a\"b"), r#""a\"b""#);
+    }
+
+    #[test]
+    fn a_link_names_a_file_not_a_url() {
+        let base = Path::new(r"C:\w\reports");
+
+        // A `#fragment` names a heading inside the target, and comrak percent-encodes
+        // the href, so a link to `my report.md` arrives as `my%20report.md`.
+        assert_eq!(
+            link_target(base, "other.md#findings"),
+            Some(base.join("other.md")),
+            "the anchor is not part of the path"
+        );
+        assert_eq!(
+            link_target(base, "my%20report.md"),
+            Some(base.join("my report.md"))
+        );
+        // Multi-byte escapes are bytes, not characters: one Chinese name, not three Latin-1 ones
+        assert_eq!(
+            link_target(base, "%E6%8A%A5%E5%91%8A.md"),
+            Some(base.join("报告.md"))
+        );
+        assert_eq!(
+            link_target(base, "notes.md?v=2"),
+            Some(base.join("notes.md")),
+            "a query is not part of the path either"
+        );
+        assert_eq!(
+            link_target(base, r"D:\x\y.md"),
+            Some(PathBuf::from(r"D:\x\y.md")),
+            "an absolute href is used as it is"
+        );
+
+        // A bare anchor is nothing on disk; the frontend scrolls those itself
+        assert_eq!(link_target(base, "#section"), None);
+        assert_eq!(link_target(base, ""), None);
+    }
+
+    #[test]
+    fn percent_decoding_leaves_a_stray_percent_alone() {
+        assert_eq!(percent_decode("100%25"), "100%");
+        assert_eq!(percent_decode("50%"), "50%");
+        assert_eq!(percent_decode("a%2"), "a%2", "a truncated escape is text");
+        assert_eq!(percent_decode("a%ZZb"), "a%ZZb", "and a bad one is too");
+        assert_eq!(percent_decode("plain.md"), "plain.md");
     }
 
     #[test]

@@ -12,7 +12,8 @@
 //! without understanding the language, and a wrong outline is worse than none.
 
 use crate::block::{Block, OutlineItem};
-use crate::plain::{esc, push_block, LINES_PER_BLOCK};
+use crate::plain::{esc, push_block, push_escaped, LINES_PER_BLOCK};
+use std::fmt::Write as _;
 use std::path::Path;
 
 /// Extensions rendered as source code, with the highlight.js grammar for each.
@@ -213,12 +214,12 @@ pub fn render(
             let number = first_line + offset;
             // No level or trace classes here: in code they would be guesses about
             // meaning, and a red line in the middle of a function is a false alarm.
-            html.push_str(&format!(
-                "<div class=\"pline\" data-n=\"{number}\">\
-                 <a class=\"dno plno\" data-line=\"{number}\">{number}</a>\
-                 <span class=\"ptext\">{}</span></div>",
-                esc(line)
-            ));
+            let _ = write!(
+                html,
+                "<div class=\"pline\" data-n=\"{number}\"><a class=\"dno plno\" data-line=\"{number}\">{number}</a><span class=\"ptext\">"
+            );
+            push_escaped(&mut html, line);
+            html.push_str("</span></div>");
         }
         html.push_str("</div>");
 

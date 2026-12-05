@@ -14,6 +14,7 @@
 //! by `crate::code`, and share only these helpers.
 
 use crate::block::{Block, BlockKind, OutlineItem};
+use std::fmt::Write as _;
 use std::path::Path;
 use xxhash_rust::xxh3::xxh3_64;
 
@@ -31,6 +32,71 @@ pub enum Level {
     Warn,
     Info,
     Plain,
+}
+
+/// Is this word a level token?
+///
+/// Dispatch is on the length first, then on one or two case-insensitive comparisons:
+/// this runs once per word of every line, and a 200k-line log is the biggest thing
+/// this window opens. The obvious version -- lowercase the word into a fresh String
+/// and `match` on it -- allocated once per word, which is most of the cost of
+/// classifying a log.
+fn level_word(word: &[u8]) -> Option<Level> {
+    let is = |kw: &str| word.eq_ignore_ascii_case(kw.as_bytes());
+
+    match word.len() {
+        3 => is("log").then_some(Level::Info),
+        4 => {
+            if is("fail") {
+                Some(Level::Error)
+            } else if is("warn") {
+                Some(Level::Warn)
+            } else if is("info") {
+                Some(Level::Info)
+            } else {
+                None
+            }
+        }
+        5 => {
+            if is("error") || is("fatal") || is("panic") {
+                Some(Level::Error)
+            } else if is("debug") || is("trace") {
+                Some(Level::Info)
+            } else {
+                None
+            }
+        }
+        6 => {
+            if is("errors") || is("failed") {
+                Some(Level::Error)
+            } else if is("notice") {
+                Some(Level::Info)
+            } else {
+                None
+            }
+        }
+        7 => {
+            if is("failure") {
+                Some(Level::Error)
+            } else if is("warning") {
+                Some(Level::Warn)
+            } else if is("verbose") {
+                Some(Level::Info)
+            } else {
+                None
+            }
+        }
+        8 => {
+            if is("failures") || is("panicked") {
+                Some(Level::Error)
+            } else if is("warnings") {
+                Some(Level::Warn)
+            } else {
+                None
+            }
+        }
+        _ => None,
+    }
 }
 
 impl Level {
@@ -72,24 +138,18 @@ impl Level {
             while i < bytes.len() && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'_') {
                 i += 1;
             }
-            let word = &line[start..i];
-            let lower = word.to_ascii_lowercase();
-            let level = match lower.as_str() {
-                "error" | "errors" | "fatal" | "fail" | "failed" | "failure" | "failures"
-                | "panic" | "panicked" => Some(Level::Error),
-                "warn" | "warning" | "warnings" => Some(Level::Warn),
-                "info" | "debug" | "trace" | "verbose" | "notice" | "log" => Some(Level::Info),
-                _ => None,
-            };
+            let word = &bytes[start..i];
 
-            if let Some(lv) = level {
+            if let Some(lv) = level_word(word) {
                 if head_level.is_none() && start < HEAD {
                     head_level = Some(lv);
                 }
-                let capitalised = bytes[start].is_ascii_uppercase();
+                let capitalised = word[0].is_ascii_uppercase();
                 match lv {
                     // `panic` is idiomatically lowercase, so it does not need case.
-                    Level::Error if capitalised || lower == "panic" => strong_error = true,
+                    Level::Error if capitalised || word.eq_ignore_ascii_case(b"panic") => {
+                        strong_error = true
+                    }
                     Level::Warn if capitalised => strong_warn = true,
                     _ => {}
                 }
@@ -250,16 +310,31 @@ fn nonzero_exit(text: &str) -> bool {
 /// renders the same row shape and must escape it identically.
 pub(crate) fn esc(text: &str) -> String {
     let mut out = String::with_capacity(text.len() + 8);
-    for ch in text.chars() {
-        match ch {
-            '&' => out.push_str("&amp;"),
-            '<' => out.push_str("&lt;"),
-            '>' => out.push_str("&gt;"),
-            '"' => out.push_str("&quot;"),
-            _ => out.push(ch),
-        }
-    }
+    push_escaped(&mut out, text);
     out
+}
+
+/// Append `text` to `out` with the same escaping as [`esc`], without the temporary.
+///
+/// Every row of a log or a source file goes through here, so this is the one place
+/// in the renderer where an allocation per line is worth avoiding: it copies each
+/// run of ordinary characters in one `push_str` instead of building a String per
+/// line only to append it.
+pub(crate) fn push_escaped(out: &mut String, text: &str) {
+    let mut last = 0;
+    for (i, ch) in text.char_indices() {
+        let replacement = match ch {
+            '&' => "&amp;",
+            '<' => "&lt;",
+            '>' => "&gt;",
+            '"' => "&quot;",
+            _ => continue,
+        };
+        out.push_str(&text[last..i]);
+        out.push_str(replacement);
+        last = i + ch.len_utf8();
+    }
+    out.push_str(&text[last..]);
 }
 
 /// A leading timestamp, wrapped so it can be dimmed: `2026-02-03T14:22:01.118Z`,
@@ -366,16 +441,17 @@ pub fn render(text: &str, skipped_bytes: usize) -> (Vec<Block>, Vec<OutlineItem>
                 (true, true) => "plog-trace plog-trace-err",
             };
 
-            html.push_str(&format!(
-                "<div class=\"pline {} {}\" data-n=\"{}\">\
-                 <a class=\"dno plno\" data-line=\"{}\">{}</a>\
-                 <span class=\"ptext\">",
+            let _ = write!(
+                html,
+                "<div class=\"pline {} {}\" data-n=\"{}\"><a class=\"dno plno\" data-line=\"{}\">{}</a><span class=\"ptext\">",
                 level.class(), trace_class, number, number, number
-            ));
+            );
             if let Some(stamp) = stamp {
-                html.push_str(&format!("<span class=\"pts\">{}</span>", esc(stamp)));
+                html.push_str("<span class=\"pts\">");
+                push_escaped(&mut html, stamp);
+                html.push_str("</span>");
             }
-            html.push_str(&esc(rest));
+            push_escaped(&mut html, rest);
             html.push_str("</span></div>");
         }
         html.push_str("</div>");

@@ -2,6 +2,80 @@
 
 <p><b>English</b> · <a href="CHANGELOG.zh-CN.md">简体中文</a></p>
 
+## Unreleased — a reading pass over the code
+
+Nothing new to look at. This is a review of what was already there: bugs that only
+show up at the edges, the hot paths that a streaming report or a 200k-line log walks
+through hundreds of times a minute, and the repository's own hygiene.
+
+### Fixed
+
+- **Closing the last tab left its document on screen.** The empty state was only pushed
+  when a tab remained, so the last Ctrl+W cleared the tab strip and left the report
+  you had just closed filling the window.
+- **A link with an anchor went nowhere.** `[see the findings](other.md#findings)` was
+  resolved as a file literally named `other.md#findings`; the reference is a URL, so the
+  `#fragment` and any query are now dropped and `%20`-style escapes are decoded before
+  the file system is asked. A link to `报告.md` written as `%E6%8A%A5%E5%91%8A.md` opens
+  too.
+- **An "N updates" pill survived a tab switch.** The counter describes the document
+  that just left, so a switch showed a number for updates the reader never saw arrive.
+  It is reset with the rest of the per-document state, which now also means the empty
+  page forgets the previous document's path and block lines.
+- **A missing translation rendered as `?`** instead of the key, contradicting both the
+  function's own comment and the rule the frontend dictionary follows. A gap now shows
+  the key on screen, where it gets noticed.
+- **The list splitter could underflow its depth counter** on markup it did not expect
+  (a `</li>` with no `<li` before it). It now falls back to replacing the whole block
+  instead of panicking in a debug build.
+- **The sidebar did not reveal the document you opened.** A report opened from quick
+  open, a `path:line` reference or the command line could sit under folders nobody had
+  expanded, so the highlighted row was off screen. The folders above it are expanded --
+  never folded -- and only when the tree is already showing them.
+- **`Ctrl+N` and `Ctrl+Shift+E` did nothing visible with the sidebar collapsed**: the
+  caret went into the file-name box or the tree, both of which were hidden. Both
+  shortcuts now bring the sidebar back first.
+- **`.gitignore` was half UTF-8 and half GBK**, the exact corruption `AGENTS.md` warns
+  about, and `assets/__pycache__/*.pyc` was committed. Both are gone; the ignore file is
+  ASCII-safe English now, with bytecode and OS metadata listed.
+
+### Faster
+
+- **Log and source rows are no longer built with one `String` per line.** The row
+  renderer writes into the block's buffer and escapes in place, so a 200k-line log
+  allocates once per 120-line block instead of twice per line.
+- **Classifying a log line no longer allocates.** It lowercased every word into a fresh
+  `String` to compare it against nine level names; it now compares bytes, dispatching on
+  the word's length first. This is the innermost loop of opening a big log.
+- **Quick open allocates once per keystroke, not once per candidate.** The query is
+  split into characters once instead of once per file in the catalog, and a cheap
+  length check rejects most candidates before they are decoded at all.
+- **The pinned heading is redrawn only when the heading chain changes**, and the
+  breadcrumb's height is written only when it moves. Both used to rebuild DOM and
+  invalidate style on every animation frame of a scroll.
+- **The outline pane is scrolled only when the active row moves**, and the scrollbar's
+  error marks are rebuilt only for a log -- a report paid for a full-document selector
+  scan and a measurement pass on every patch to find out it had no rows to mark.
+- **Sidebar refreshes are coalesced.** A streaming report announces "something changed"
+  with every patch; a tree with a dozen open folders used to relist all of them several
+  times a second.
+- **A tab payload is no longer copied twice** on its way to the page: the U+2028/U+2029
+  escape pass now scans first and only builds a new string if it finds one.
+- **The environment is read once** for `MDV_DEBUG` instead of on every patch.
+
+### Tidier
+
+- The three pushes that follow any change to the tab set -- strip, document, window
+  title -- became one helper, which is what makes the "closing the last tab" bug
+  impossible to repeat; the ten hand-written `window.mdv.toast(...)` formats became one.
+- `Ctrl+Tab` now counts the tab it lands on as read, like clicking it does, so a report
+  reached by cycling stops carrying an unread dot.
+- The scan keeps reports first, then plain text, then source, as `match_paths`
+  documented; sorting the whole catalog alphabetically had quietly put `Cargo.toml`
+  above the report that talks about it.
+- Developer diagnostics are English throughout (one Chinese `eprintln!` was left in the
+  single-instance code), and a `Cargo.toml` comment that was Chinese is too.
+
 ## v0.4.0 — jump to anything, and write when you have to
 
 Everything since v0.3.0. Reading a report used to be linear: you scrolled, and when the report pointed at code you scrolled until you found the line. This release makes it a map -- every heading, every `path:line` reference and every error in a log is a place you can go to -- and adds the two things that were missing around it: a way to write a short Markdown draft, and a way to make double-clicking a `.md` open this window.

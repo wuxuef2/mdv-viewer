@@ -210,7 +210,7 @@ Three consequences worth keeping:
 ## 7. Layout
 
 ```
-crates/core/     pure logic, no UI deps, 46 tests
+crates/core/     pure logic, no UI deps, 100 tests
 crates/app/      wry + tao shell, tabs, single instance, icon resources
 web/             zero-build frontend
 assets/          icon and its generator
